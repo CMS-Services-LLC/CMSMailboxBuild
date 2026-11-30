@@ -92,6 +92,10 @@
         #accountFolders button:hover { background: #eaf0f9; }
         #accountFolders button.active { background: #2c6bd6; border-color: #2c6bd6; color: #fff; font-weight: bold; }
         #accountFolders button .cnt { font-weight: bold; }
+        /* More than ACCOUNT_CHIP_MAX companies: one dropdown instead of a row of chips. */
+        #accountFolders.asSelect { flex-wrap: nowrap; align-items: center; gap: 6px; }
+        #accountFolders.asSelect label { font-size: 12px; color: #44526a; font-weight: bold; white-space: nowrap; }
+        #accountFolders select { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid #c9d3e2; border-radius: 4px; font-size: 13px; background: #fff; }
         .acctTag { display: inline-block; font-size: 11px; padding: 0 6px; margin-left: 6px; border-radius: 3px; background: #e8eef8; color: #3a5a8c; vertical-align: 1px; }
         #searchBox { flex-shrink: 0; padding: 8px 10px; border-bottom: 1px solid #ddd; display: flex; gap: 6px; align-items: center; }
         #searchBox input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; }
@@ -652,12 +656,44 @@
                 .catch(function () { });
         }
 
+        // Up to this many company accounts show as chips; more show as one dropdown, so a
+        // person with mail in many companies doesn't get a wall of buttons (John 2026-11-30).
+        var ACCOUNT_CHIP_MAX = 4;
+
         function renderAccountFolders() {
             var box = document.getElementById("accountFolders");
             if (!box) return;
-            if (!multiAccount()) { box.style.display = "none"; box.innerHTML = ""; return; }
+            if (!multiAccount()) { box.style.display = "none"; box.innerHTML = ""; box.className = ""; return; }
             box.style.display = "flex";
             var total = accounts.reduce(function (n, a) { return n + (a.Unread || 0); }, 0);
+
+            if (accounts.length > ACCOUNT_CHIP_MAX) {
+                var optText = function (name, n) { return name + (n > 0 ? " (" + n + " unread)" : ""); };
+                var opts = [{ v: -1, t: optText("All companies (" + accounts.length + ")", total) }].concat(
+                    accounts.map(function (a) { return { v: a.UID, t: optText(a.Company || "(no company)", a.Unread || 0) }; }));
+                var sel = box.querySelector("select");
+                // Same companies as already drawn: update the labels in place, so the
+                // background new-mail check never closes a dropdown the user has open.
+                if (sel && sel.options.length === opts.length && opts.every(function (o, i) { return Number(sel.options[i].value) === o.v; })) {
+                    opts.forEach(function (o, i) { if (sel.options[i].text !== o.t) sel.options[i].text = o.t; });
+                    sel.value = String(currentAccount);
+                    return;
+                }
+                box.className = "asSelect";
+                box.innerHTML = "<label for='accountSelect'>Company:</label><select id='accountSelect' title='Show mail for one company account, or all of them'></select>";
+                sel = box.querySelector("select");
+                opts.forEach(function (o) {
+                    var op = document.createElement("option");
+                    op.value = String(o.v);
+                    op.text = o.t;
+                    sel.appendChild(op);
+                });
+                sel.value = String(currentAccount);
+                sel.onchange = function () { setAccount(parseInt(sel.value, 10)); };
+                return;
+            }
+
+            box.className = "";
             var cnt = function (n) { return n > 0 ? " <span class='cnt'>(" + n + ")</span>" : ""; };
             var html = "<button data-acct='-1' class='" + (currentAccount === -1 ? "active" : "") + "' title='Mail for all your company accounts'>All companies" + cnt(total) + "</button>";
             accounts.forEach(function (a) {
