@@ -9,17 +9,68 @@ namespace CMSMailbox.Controllers
         // Folder is an allowlist, not passed through blindly — MBX_GetFolder also
         // returns nothing for anything it doesn't recognize, but there's no reason to
         // let an arbitrary string reach it.
+        // account (sql/053): 0 = the session's own account, -1 = every linked company
+        // account combined ("All companies"), or one linked account's UID. Each row says
+        // which account it belongs to (AccountUID / AccountCompany) so the page can switch
+        // to that account before opening it. In the combined view a message that reached
+        // more than one of the person's accounts is listed once, under the session's own
+        // account when it is one of them.
         [HttpGet("")]
-        public IActionResult GetInbox([FromQuery] string folder = "inbox")
+        public IActionResult GetInbox([FromQuery] string folder = "inbox", [FromQuery] int account = 0)
         {
             int uid = CurrentUID();
             if (uid == 0) return Unauthorized();
 
             if (folder != "inbox" && folder != "archived" && folder != "sent") return BadRequest();
 
-            var dat = DB.GetDB("exec MBX_GetFolder @uid, @folder", uid,
-                new Newtonsoft.Json.Linq.JObject { ["folder"] = folder }.ToString());
-            return Ok(JsonConvert.SerializeObject(dat));
+            var accounts = new System.Collections.Generic.List<int>();
+            if (account == -1) accounts = LinkedAccountUIDs();
+            else
+            {
+                int one = ResolveAccount(account);
+                if (one == 0) return StatusCode(403);
+                accounts.Add(one);
+            }
+            // The session's own account first, so its copy of a shared message wins.
+            accounts.Remove(uid);
+            if (account == -1 || account == 0 || account == uid) accounts.Insert(0, uid);
+
+            var companies = new System.Collections.Generic.Dictionary<int, string>();
+            if (accounts.Count > 1 || accounts[0] != uid)
+            {
+                var la = DB.GetDB("select UID, Company from dbo.MBX_LinkedAccounts(@uid)", RootUID());
+                if (!la.Columns.Contains("err"))
+                    foreach (System.Data.DataRow r in la.Rows)
+                        if (int.TryParse(r["UID"]?.ToString(), out var u)) companies[u] = r["Company"]?.ToString() ?? "";
+            }
+
+            System.Data.DataTable all = null;
+            var seen = new System.Collections.Generic.HashSet<string>();
+            foreach (int acct in accounts)
+            {
+                var dat = DB.GetDB("exec MBX_GetFolder @uid, @folder", acct,
+                    new Newtonsoft.Json.Linq.JObject { ["folder"] = folder }.ToString());
+                if (dat.Columns.Contains("err")) continue;
+                if (!dat.Columns.Contains("AccountUID")) dat.Columns.Add("AccountUID", typeof(int));
+                if (!dat.Columns.Contains("AccountCompany")) dat.Columns.Add("AccountCompany", typeof(string));
+                if (all == null) all = dat.Clone();
+                foreach (System.Data.DataRow r in dat.Rows)
+                {
+                    if (!seen.Add(r["MessageID"]?.ToString())) continue;
+                    r["AccountUID"] = acct;
+                    r["AccountCompany"] = companies.TryGetValue(acct, out var co) ? co : "";
+                    all.ImportRow(r);
+                }
+            }
+            if (all == null) all = new System.Data.DataTable();
+
+            if (accounts.Count > 1 && all.Columns.Contains("DTCreated"))
+            {
+                var view = all.DefaultView;
+                view.Sort = "DTCreated DESC";
+                all = view.ToTable();
+            }
+            return Ok(JsonConvert.SerializeObject(all));
         }
 
         // Returns the message header + its item list (ItemType/ItemID/ItemLabel only —
@@ -50,10 +101,13 @@ namespace CMSMailbox.Controllers
         }
 
         [HttpPost("{messageId:int}/archive")]
-        public IActionResult SetArchived(int messageId, [FromBody] ArchiveRequest req)
+        // account (sql/053): the list's bulk Archive can act on rows from several of the
+        // person's company accounts at once; each row's own account is passed and checked.
+        public IActionResult SetArchived(int messageId, [FromBody] ArchiveRequest req, [FromQuery] int account = 0)
         {
-            int uid = CurrentUID();
-            if (uid == 0) return Unauthorized();
+            if (CurrentUID() == 0) return Unauthorized();
+            int uid = ResolveAccount(account);
+            if (uid == 0) return StatusCode(403);
 
             DB.GetDB("exec MBX_MarkArchived @uid, @messageId, @archived", uid,
                 "{\"messageId\":" + messageId + ",\"archived\":" + (req.Archived ? 1 : 0) + "}");

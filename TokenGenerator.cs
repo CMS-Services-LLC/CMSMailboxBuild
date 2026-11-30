@@ -14,13 +14,17 @@ namespace CMSMailbox
     {
         private static byte[] SigningKeyBytes => System.Text.Encoding.UTF8.GetBytes(DB.JWT_Key);
 
-        public string GenerateToken(string UserID)
+        // rootUID (sql/053): the account the person logged in as. A session switched to one
+        // of their other company accounts (auth/switch-account) keeps the login account
+        // here, and the set of accounts they may switch to is always computed from it.
+        public string GenerateToken(string UserID, string rootUID = null)
         {
             var TokenHandler = new JwtSecurityTokenHandler();
             var Claims = new List<System.Security.Claims.Claim>
                     {
                         new System.Security.Claims.Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-                        new System.Security.Claims.Claim(JwtRegisteredClaimNames.Sub, UserID)
+                        new System.Security.Claims.Claim(JwtRegisteredClaimNames.Sub, UserID),
+                        new System.Security.Claims.Claim("root", string.IsNullOrEmpty(rootUID) ? UserID : rootUID)
                     };
 
             var TokenDescriptor = new SecurityTokenDescriptor
@@ -106,7 +110,15 @@ namespace CMSMailbox
         // missing/forged/expired/malformed token.
         public static string ValidateAndGetUID(string token, out string csrf)
         {
+            return ValidateAndGetUID(token, out csrf, out _);
+        }
+
+        // Same validation; also returns the login ("root") account, sql/053. Tokens issued
+        // before the claim existed have none: the account itself is the root then.
+        public static string ValidateAndGetUID(string token, out string csrf, out string rootUID)
+        {
             csrf = "";
+            rootUID = "0";
             if (string.IsNullOrEmpty(token)) return "0";
 
             var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
@@ -134,6 +146,7 @@ namespace CMSMailbox
 
                 var uid = principal.Claims.FirstOrDefault(c => c.Type == JwtRegisteredClaimNames.Sub)?.Value;
                 csrf = principal.Claims.FirstOrDefault(c => c.Type == JwtRegisteredClaimNames.Jti)?.Value ?? "";
+                rootUID = principal.Claims.FirstOrDefault(c => c.Type == "root")?.Value ?? uid ?? "0";
                 return uid ?? "0";
             }
             catch

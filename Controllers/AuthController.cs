@@ -162,10 +162,66 @@ namespace CMSMailbox.Controllers
                 bearer = (parts != null && parts.Length > 1) ? parts[1] : "";
             }
 
-            string uid = TokenGenerator.ValidateAndGetUID(bearer, out _);
+            string uid = TokenGenerator.ValidateAndGetUID(bearer, out _, out var root);
             if (uid == "0") return Unauthorized();
 
-            return Ok(new { token = new TokenGenerator().GenerateToken(uid) });
+            // Keeps the login account (sql/053) across refreshes of a switched session.
+            return Ok(new { token = new TokenGenerator().GenerateToken(uid, root) });
+        }
+
+        // sql/053: the person's company accounts (same email, same network), for the
+        // company folders under Inbox / Sent / Archived. Always from the login account.
+        [HttpGet("accounts")]
+        public IActionResult Accounts()
+        {
+            string bearer = BearerToken();
+            if (!int.TryParse(TokenGenerator.ValidateAndGetUID(bearer, out _, out var rootStr), out int uid) || uid == 0) return Unauthorized();
+            int root = int.TryParse(rootStr, out var r) && r > 0 ? r : uid;
+
+            var dat = DB.GetDB("exec MBX_GetLinkedAccounts @uid", root);
+            if (dat.Columns.Contains("err")) return Ok(new { current = uid, accounts = "[]" });
+            return Ok(new { current = uid, accounts = Newtonsoft.Json.JsonConvert.SerializeObject(dat) });
+        }
+
+        // sql/053: switch the session to another of the person's company accounts — used
+        // when a message from that account is opened, or its company folder is picked, so
+        // everything done inside the message runs as that account's UID. Only accounts
+        // linked to the LOGIN account are accepted; the new token keeps that login account.
+        [HttpPost("switch-account")]
+        public IActionResult SwitchAccount([FromBody] SwitchAccountRequest req)
+        {
+            string bearer = BearerToken();
+            if (!int.TryParse(TokenGenerator.ValidateAndGetUID(bearer, out _, out var rootStr), out int uid) || uid == 0) return Unauthorized();
+            int root = int.TryParse(rootStr, out var r) && r > 0 ? r : uid;
+            int target = req?.UID ?? 0;
+            if (target <= 0) return BadRequest();
+
+            if (target != uid)
+            {
+                bool linked = target == root;
+                if (!linked)
+                {
+                    var dat = DB.GetDB("select UID from dbo.MBX_LinkedAccounts(@uid) where UID = @target", root,
+                        new JObject { ["target"] = target }.ToString());
+                    linked = !dat.Columns.Contains("err") && dat.Rows.Count > 0;
+                }
+                if (!linked) return StatusCode(403);
+
+                // The access gates read this account's NEO_CacheUserAccess (see refresh-access).
+                DB.GetDB("exec NEO_ResetUserCreds @uid", target);
+            }
+
+            return Ok(new { status = "ok", token = new TokenGenerator().GenerateToken(target.ToString(), root.ToString()) });
+        }
+
+        private string BearerToken()
+        {
+            if (Request.Headers.TryGetValue(Microsoft.Net.Http.Headers.HeaderNames.Authorization, out var auth))
+            {
+                var parts = auth.FirstOrDefault()?.Split(' ');
+                return (parts != null && parts.Length > 1) ? parts[1] : "";
+            }
+            return "";
         }
 
         // Rebuilds the user's NEO_CacheUserAccess (NEO_ResetUserCreds), which NEO_NewSecurity — and so
@@ -258,6 +314,11 @@ namespace CMSMailbox.Controllers
     {
         public string PendingToken { get; set; }
         public string Passcode { get; set; }
+    }
+
+    public class SwitchAccountRequest
+    {
+        public int UID { get; set; }
     }
 
     public class HandoffRequest

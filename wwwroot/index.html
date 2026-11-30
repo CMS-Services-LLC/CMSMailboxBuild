@@ -85,6 +85,14 @@
         #layout.listCollapsed #listPane { display: none; }
         .listLoading { padding: 18px 14px; color: #777; font-size: 13px; display: flex; align-items: center; gap: 8px; }
         #inboxList { flex: 1; min-height: 0; overflow-y: auto; }
+        /* sql/053 (2026-11-30): one folder per company account of the same person (same email, same network)
+           under Inbox / Sent / Archived, plus All companies. Shown only when there is more than one. */
+        #accountFolders { flex-shrink: 0; display: none; flex-wrap: wrap; gap: 4px; padding: 6px 10px; border-bottom: 1px solid #ddd; background: #f7f9fc; max-height: 96px; overflow-y: auto; }
+        #accountFolders button { padding: 3px 9px; border: 1px solid #c9d3e2; border-radius: 12px; background: #fff; color: #44526a; font-size: 12px; cursor: pointer; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+        #accountFolders button:hover { background: #eaf0f9; }
+        #accountFolders button.active { background: #2c6bd6; border-color: #2c6bd6; color: #fff; font-weight: bold; }
+        #accountFolders button .cnt { font-weight: bold; }
+        .acctTag { display: inline-block; font-size: 11px; padding: 0 6px; margin-left: 6px; border-radius: 3px; background: #e8eef8; color: #3a5a8c; vertical-align: 1px; }
         #searchBox { flex-shrink: 0; padding: 8px 10px; border-bottom: 1px solid #ddd; display: flex; gap: 6px; align-items: center; }
         #searchBox input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; }
         #searchClear { background: none; border: none; color: #777; cursor: pointer; font-size: 16px; display: none; }
@@ -443,6 +451,7 @@
                     <button id="newMsgBtn" title="New message" style="flex:0 0 auto;padding:10px 12px;color:#2c6bd6" onclick="openCompose()">&#9993; New</button>
                     <button id="refreshBtn" title="Refresh messages" onclick="refreshMailbox()">&#8635;</button>
                 </div>
+                <div id="accountFolders"></div>
                 <div id="searchBox">
                     <input id="searchInput" type="search" placeholder="Search subject, task, sender..." oninput="renderList()" />
                     <button id="searchClear" title="Clear search" onclick="clearSearch()">&times;</button>
@@ -580,6 +589,8 @@
             // Don't leave this user's list or open message in the page for whoever logs in next.
             folderRows = [];
             currentMessageId = null;
+            accounts = []; sessionUID = 0; currentAccount = -1;
+            renderAccountFolders();
             document.getElementById("inboxList").innerHTML = "";
             document.getElementById("messagePane").innerHTML = EMPTY_PANE_HTML;
             // Popups that sit outside #appScreen would stay up over the login screen (idle timeout).
@@ -610,6 +621,135 @@
         // picked a folder (e.g. clicked Sent while the access refresh was running) and
         // must not switch back to Inbox when it finishes (John 2026-11-16).
         var folderChanges = 0;
+
+        // ---- Company accounts (sql/053) ----------------------------------------------
+        // A person with accounts in several companies of the same network (same email) sees
+        // every account's mail here: a folder per company under each tab, plus All companies.
+        // The session runs as ONE account at a time (sessionUID); opening a message, or
+        // picking a company folder, first switches the session to that account
+        // (auth/switch-account), so everything done inside the message (reply, archive,
+        // forms, exams, tasks) runs as that account's UID.
+        var accounts = [];          // [{UID, CID, Company, Unread}], from auth/accounts
+        var sessionUID = 0;         // the account the session token is for right now
+        var currentAccount = -1;    // -1 = All companies, else the UID of the company folder shown
+
+        function multiAccount() { return accounts.length > 1; }
+
+        // The ?account= value for the folder list: -1 (all) / a UID, or 0 with one account.
+        function listAccountParam() { return multiAccount() ? currentAccount : 0; }
+
+        function loadAccounts() {
+            return api("/auth/accounts")
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (res) {
+                    if (!res) return;
+                    sessionUID = res.current || 0;
+                    try { accounts = JSON.parse(res.accounts) || []; } catch (e) { accounts = []; }
+                    if (!multiAccount()) currentAccount = -1;
+                    else if (currentAccount !== -1 && !accounts.some(function (a) { return a.UID === currentAccount; })) currentAccount = -1;
+                    renderAccountFolders();
+                })
+                .catch(function () { });
+        }
+
+        function renderAccountFolders() {
+            var box = document.getElementById("accountFolders");
+            if (!box) return;
+            if (!multiAccount()) { box.style.display = "none"; box.innerHTML = ""; return; }
+            box.style.display = "flex";
+            var total = accounts.reduce(function (n, a) { return n + (a.Unread || 0); }, 0);
+            var cnt = function (n) { return n > 0 ? " <span class='cnt'>(" + n + ")</span>" : ""; };
+            var html = "<button data-acct='-1' class='" + (currentAccount === -1 ? "active" : "") + "' title='Mail for all your company accounts'>All companies" + cnt(total) + "</button>";
+            accounts.forEach(function (a) {
+                html += "<button data-acct='" + a.UID + "' class='" + (currentAccount === a.UID ? "active" : "") + "' title='" + escapeHtml(a.Company) + "'>" +
+                    escapeHtml(a.Company || "(no company)") + cnt(a.Unread || 0) + "</button>";
+            });
+            box.innerHTML = html;
+            box.querySelectorAll("button").forEach(function (b) {
+                b.onclick = function () { setAccount(parseInt(b.getAttribute("data-acct"), 10)); };
+            });
+        }
+
+        // Unread counts per company folder from a fresh All-companies Inbox read.
+        function noteAccountUnread(rows) {
+            if (!multiAccount()) return;
+            accounts.forEach(function (a) { a.Unread = 0; });
+            rows.forEach(function (m) {
+                if (m.DTViewed || m.IsShared) return;
+                var a = accounts.filter(function (x) { return x.UID === m.AccountUID; })[0];
+                if (a) a.Unread++;
+            });
+            renderAccountFolders();
+        }
+
+        function refreshMe() {
+            return api("/auth/me")
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (me) {
+                    if (!me || !me.name) return;
+                    document.getElementById("loggedInAs").innerText =
+                        "Logged in as: " + me.name + (me.company ? " (" + me.company + ")" : "");
+                })
+                .catch(function () { });
+        }
+
+        // Switches the session to one of the person's company accounts (no-op when it is
+        // already that account). Resolves true when the session is now that account.
+        function ensureAccount(uid) {
+            uid = Number(uid) || 0;
+            if (!uid || uid === sessionUID) return Promise.resolve(true);
+            return api("/auth/switch-account", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ UID: uid })
+            })
+                .then(function (r) {
+                    if (r.status === 401) { logout(); throw new Error("unauthorized"); }
+                    return r.ok ? r.json() : null;
+                })
+                .then(function (res) {
+                    if (!res || !res.token) return false;
+                    token = res.token;
+                    sessionStorage.setItem("mbxToken", token);
+                    sessionStorage.setItem("UserToken", token);
+                    sessionUID = uid;
+                    refreshMe();
+                    return true;
+                })
+                .catch(function () { return false; });
+        }
+
+        // The account a listed message belongs to (0 = the session's own).
+        function accountFor(messageId) {
+            var row = folderRows.filter(function (m) { return Number(m.MessageID) === Number(messageId); })[0];
+            return row && row.AccountUID ? row.AccountUID : 0;
+        }
+
+        // Opens a listed message as the account it belongs to.
+        function openMessageAs(messageId, accountUID) {
+            currentMessageId = messageId;
+            markSelectedRow();
+            ensureAccount(accountUID).then(function (ok) {
+                if (Number(currentMessageId) !== Number(messageId)) return;   // clicked another meanwhile
+                if (!ok) {
+                    document.getElementById("messagePane").innerHTML = "<p class='err'>Could not open this message.</p>";
+                    return;
+                }
+                openMessage(messageId);
+            });
+        }
+
+        function setAccount(uid) {
+            folderChanges++;
+            currentAccount = uid;
+            currentMessageId = null;
+            selectedIds = {};
+            renderAccountFolders();
+            document.getElementById("messagePane").innerHTML = EMPTY_PANE_HTML;
+            document.getElementById("inboxList").innerHTML = LIST_LOADING_HTML;
+            // A company folder: work as that account, so New / Reply go out from it too.
+            ensureAccount(uid > 0 ? uid : 0).then(function () { loadInbox(true); });
+        }
 
         function setFolder(folder) {
             folderChanges++;
@@ -646,14 +786,7 @@
             heartbeatTimer = setInterval(heartbeat, HEARTBEAT_MS);
             knownInboxIds = null;
             newMailTimer = setInterval(checkNewMail, NEW_MAIL_MS);
-            api("/auth/me")
-                .then(function (r) { return r.ok ? r.json() : null; })
-                .then(function (me) {
-                    if (!me || !me.name) return;
-                    document.getElementById("loggedInAs").innerText =
-                        "Logged in as: " + me.name + (me.company ? " (" + me.company + ")" : "");
-                })
-                .catch(function () { });
+            refreshMe();
         }
 
         function stopSession() {
@@ -773,7 +906,7 @@
             toast.onclick = function () {
                 toast.style.display = "none";
                 if (currentFolder !== "inbox") setFolder("inbox");
-                if (fresh.length === 1) openMessage(first.MessageID);
+                if (fresh.length === 1) openMessageAs(first.MessageID, first.AccountUID);
             };
             toast.style.display = "block";
             if (newMailToastTimer) clearTimeout(newMailToastTimer);
@@ -782,14 +915,19 @@
 
         function checkNewMail() {
             if (!token) return;
-            api("/inbox?folder=inbox")
+            var acct = listAccountParam();
+            api("/inbox?folder=inbox&account=" + (multiAccount() ? -1 : 0))
                 .then(function (r) { if (!r.ok) throw new Error("skip"); return r.text(); })
                 .then(function (txt) {
                     if (!token) return;
                     var rows = JSON.parse(txt);
                     noteInboxRows(rows, true);
+                    if (multiAccount()) {
+                        noteAccountUnread(rows);
+                        if (currentAccount !== -1) rows = rows.filter(function (m) { return m.AccountUID === currentAccount; });
+                    }
                     // Redraw the Inbox list only if something in it changed.
-                    if (currentFolder === "inbox" && inboxSignature(rows) !== inboxSignature(folderRows)) {
+                    if (currentFolder === "inbox" && acct === listAccountParam() && inboxSignature(rows) !== inboxSignature(folderRows)) {
                         var list = document.getElementById("inboxList");
                         var scroll = list.scrollTop;
                         folderRows = rows;
@@ -824,6 +962,7 @@
             var changesAtStart = folderChanges;
             api("/auth/refresh-access", { method: "POST" })
                 .catch(function () { })
+                .then(loadAccounts)
                 .then(function () {
                     if (deepLinkMessageId) openDeepLink(parseInt(deepLinkMessageId), changesAtStart);
                     else if (folderChanges === changesAtStart) setFolder("inbox");
@@ -1511,7 +1650,7 @@
             var rows = folderRows.filter(function (m) {
                 if (taskFilter && m.TaskState !== taskFilter) return false;
                 if (terms.length === 0) return true;
-                var hay = [m.Subject, m.FromName, m.FromCompany, m.ToNames, m.ItemLabels].join(" ").toLowerCase();
+                var hay = [m.Subject, m.FromName, m.FromCompany, m.ToNames, m.ItemLabels, m.AccountCompany].join(" ").toLowerCase();
                 return terms.every(function (t) { return hay.indexOf(t) > -1; });
             });
 
@@ -1536,7 +1675,7 @@
                 var div = document.createElement("div");
                 // Unread emphasis only means something in the Inbox.
                 div.className = "msgRow" + (folder === "inbox" && !m.DTViewed ? " unread" : "");
-                div.onclick = function () { openMessage(m.MessageID); };
+                div.onclick = function () { openMessageAs(m.MessageID, m.AccountUID); };
                 div.setAttribute("data-message-id", m.MessageID);
                 if (currentMessageId != null && Number(m.MessageID) === Number(currentMessageId)) div.classList.add("selected");
                 var who = folder === "sent"
@@ -1546,6 +1685,9 @@
                     ? "<span class='taskTag " + m.TaskState + "'>" + (m.TaskState === "Pending" ? "Tasks pending" : m.TaskState === "Completed" ? "Tasks completed" : "Tasks cancelled") + "</span>"
                     : "";
                 if (m.IsShared) tag += "<span class='taskTag Cancelled' title='A colleague shared a task in this message with you'>Shared with you</span>";
+                // All companies: which of your company accounts the message is in (sql/053).
+                if (multiAccount() && currentAccount === -1 && m.AccountCompany)
+                    tag += "<span class='acctTag' title='Your " + escapeHtml(m.AccountCompany) + " account'>" + escapeHtml(m.AccountCompany) + "</span>";
                 // Paperclip when the message has attachments (sql/031).
                 var clip = m.AttachmentCount > 0
                     ? "<span class='clip' title='" + m.AttachmentCount + (m.AttachmentCount === 1 ? " attachment" : " attachments") + "'>&#128206;</span>"
@@ -1587,13 +1729,14 @@
 
         function loadInbox(showLoading) {
             var folder = currentFolder;
+            var acct = listAccountParam();
             if (listAbort) listAbort.abort();
             var ctl = window.AbortController ? new AbortController() : null;
             listAbort = ctl;
             if (showLoading || folderRows.length === 0) document.getElementById("inboxList").innerHTML = LIST_LOADING_HTML;
             var btn = document.getElementById("refreshBtn");
             if (btn) btn.disabled = true;
-            return api("/inbox?folder=" + folder, ctl ? { signal: ctl.signal } : null)
+            return api("/inbox?folder=" + folder + "&account=" + acct, ctl ? { signal: ctl.signal } : null)
                 .then(function (r) {
                     if (r.status === 401) { logout(); throw new Error("unauthorized"); }
                     return r.text();
@@ -1601,8 +1744,10 @@
                 .then(function (txt) {
                     var rows = JSON.parse(txt);
                     // Keeps the unread count current; never announces what the user just loaded.
-                    if (folder === "inbox") noteInboxRows(rows, false);
-                    if (folder !== currentFolder) return;
+                    // The Inbox count covers every company account, so only an
+                    // All-companies (or single-account) Inbox read updates it.
+                    if (folder === "inbox" && acct <= 0) { noteInboxRows(rows, false); noteAccountUnread(rows); }
+                    if (folder !== currentFolder || acct !== listAccountParam()) return;
                     folderRows = rows;
                     renderList();
                 })
@@ -2946,7 +3091,7 @@
         function archiveMessages(ids, archive) {
             var errDiv = document.getElementById("replyError");
             Promise.all(ids.map(function (id) {
-                return api("/inbox/" + id + "/archive", {
+                return api("/inbox/" + id + "/archive?account=" + accountFor(id), {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ Archived: archive })
@@ -3010,7 +3155,7 @@
             btn.disabled = true;
             btn.innerText = archive ? "Archiving..." : "Moving...";
             Promise.all(ids.map(function (id) {
-                return api("/inbox/" + id + "/archive", {
+                return api("/inbox/" + id + "/archive?account=" + accountFor(id), {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ Archived: archive })
