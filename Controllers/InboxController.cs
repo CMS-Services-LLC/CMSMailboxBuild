@@ -23,6 +23,16 @@ namespace CMSMailbox.Controllers
 
             if (folder != "inbox" && folder != "archived" && folder != "sent") return BadRequest();
 
+            // sql/054: All companies in one call (MBX_GetFolderAll). Until that proc exists the
+            // call returns an "err" table and the per-account reads below are used instead.
+            if (account == -1)
+            {
+                var one = DB.GetDB("exec MBX_GetFolderAll @uid, @root, @folder", uid,
+                    new Newtonsoft.Json.Linq.JObject { ["root"] = RootUID(), ["folder"] = folder }.ToString());
+                if (!one.Columns.Contains("err"))
+                    return Ok(JsonConvert.SerializeObject(one));
+            }
+
             var accounts = new System.Collections.Generic.List<int>();
             var companies = new System.Collections.Generic.Dictionary<int, string>();
             if (account == -1)
