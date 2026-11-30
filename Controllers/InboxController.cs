@@ -24,33 +24,59 @@ namespace CMSMailbox.Controllers
             if (folder != "inbox" && folder != "archived" && folder != "sent") return BadRequest();
 
             var accounts = new System.Collections.Generic.List<int>();
-            if (account == -1) accounts = LinkedAccountUIDs();
+            var companies = new System.Collections.Generic.Dictionary<int, string>();
+            if (account == -1)
+            {
+                // Only the linked accounts that have any mail (received or sent), plus the
+                // session's own — the same set the page shows as companies. A management user
+                // can have hundreds of linked (toggle) accounts with none (John 2026-11-30:
+                // 337 on QA), and reading each one's folder made the list take minutes.
+                var la = DB.GetDB(
+                    "select la.UID, la.Company from dbo.MBX_LinkedAccounts(@uid) la " +
+                    "where la.UID = @cur " +
+                    "or exists (select 1 from MBX_Recipient r where r.ToUID = la.UID) " +
+                    "or exists (select 1 from MBX_Message m where m.FromUID = la.UID and m.IsDeleted = 0)",
+                    RootUID(), new Newtonsoft.Json.Linq.JObject { ["cur"] = uid }.ToString());
+                if (!la.Columns.Contains("err"))
+                    foreach (System.Data.DataRow r in la.Rows)
+                        if (int.TryParse(r["UID"]?.ToString(), out var u) && !accounts.Contains(u))
+                        {
+                            accounts.Add(u);
+                            companies[u] = r["Company"]?.ToString() ?? "";
+                        }
+            }
             else
             {
                 int one = ResolveAccount(account);
                 if (one == 0) return StatusCode(403);
                 accounts.Add(one);
+                if (one != uid)
+                {
+                    var la = DB.GetDB("select UID, Company from dbo.MBX_LinkedAccounts(@uid)", RootUID());
+                    if (!la.Columns.Contains("err"))
+                        foreach (System.Data.DataRow r in la.Rows)
+                            if (int.TryParse(r["UID"]?.ToString(), out var u)) companies[u] = r["Company"]?.ToString() ?? "";
+                }
             }
             // The session's own account first, so its copy of a shared message wins.
             accounts.Remove(uid);
             if (account == -1 || account == 0 || account == uid) accounts.Insert(0, uid);
 
-            var companies = new System.Collections.Generic.Dictionary<int, string>();
-            if (accounts.Count > 1 || accounts[0] != uid)
-            {
-                var la = DB.GetDB("select UID, Company from dbo.MBX_LinkedAccounts(@uid)", RootUID());
-                if (!la.Columns.Contains("err"))
-                    foreach (System.Data.DataRow r in la.Rows)
-                        if (int.TryParse(r["UID"]?.ToString(), out var u)) companies[u] = r["Company"]?.ToString() ?? "";
-            }
+            // One MBX_GetFolder per account, a few at a time (each GetDB opens its own
+            // connection); results are merged in account order so the de-dupe is stable.
+            var results = new System.Data.DataTable[accounts.Count];
+            string folderParams = new Newtonsoft.Json.Linq.JObject { ["folder"] = folder }.ToString();
+            System.Threading.Tasks.Parallel.For(0, accounts.Count,
+                new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 6 },
+                i => { results[i] = DB.GetDB("exec MBX_GetFolder @uid, @folder", accounts[i], folderParams); });
 
             System.Data.DataTable all = null;
             var seen = new System.Collections.Generic.HashSet<string>();
-            foreach (int acct in accounts)
+            for (int i = 0; i < accounts.Count; i++)
             {
-                var dat = DB.GetDB("exec MBX_GetFolder @uid, @folder", acct,
-                    new Newtonsoft.Json.Linq.JObject { ["folder"] = folder }.ToString());
-                if (dat.Columns.Contains("err")) continue;
+                int acct = accounts[i];
+                var dat = results[i];
+                if (dat == null || dat.Columns.Contains("err")) continue;
                 if (!dat.Columns.Contains("AccountUID")) dat.Columns.Add("AccountUID", typeof(int));
                 if (!dat.Columns.Contains("AccountCompany")) dat.Columns.Add("AccountCompany", typeof(string));
                 if (all == null) all = dat.Clone();
