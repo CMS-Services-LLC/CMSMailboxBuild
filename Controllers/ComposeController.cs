@@ -125,6 +125,7 @@ namespace CMSMailbox.Controllers
         // emailNote (2026-12-01, John): the sender's optional message, shown in the email itself.
         public static void NotifyRecipients(int uid, int messageId, string emailNote = "")
         {
+            SaveEmailNote(uid, messageId, emailNote);
             var dat = DB.GetDB("exec MBX_GetMessageRecipientEmails @uid, @messageId", uid,
                 new JObject { ["messageId"] = messageId }.ToString());
             if (dat.Columns.Contains("err")) return;
@@ -140,6 +141,17 @@ namespace CMSMailbox.Controllers
                 }
                 catch { }
             }
+        }
+
+        // sql/056 (John, 2026-12-01): keep the email's message with the message, so the mailbox
+        // shows it too. Only the sender, once; skipped quietly when 056 isn't on the database.
+        public static void SaveEmailNote(int uid, int messageId, string emailNote)
+        {
+            string n = (emailNote ?? "").Trim();
+            if (n == "") return;
+            if (n.Length > Mail.EmailNoteMax) n = n.Substring(0, Mail.EmailNoteMax);
+            DB.GetDB("exec MBX_SetMessageEmailNote @uid, @messageId, @note", uid,
+                new JObject { ["messageId"] = messageId, ["note"] = n }.ToString());
         }
 
         // Port of CMS MailboxShareController.SendActivationEmailIfNeeded (sql/016, 017). A random 256-bit
@@ -241,6 +253,23 @@ namespace CMSMailbox.Controllers
             var ds = DB.GetDBSet("exec MBX_GetThread @uid, @messageId", uid,
                 new JObject { ["messageId"] = messageId }.ToString());
             if (ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0) return NotFound();
+
+            // sql/056: the message each one carried in its notification email ("EmailNote"), for
+            // the messages MBX_GetThread just returned (it did the access check).
+            var msgs = ds.Tables[0];
+            if (msgs.Columns.Contains("MessageID") && !msgs.Columns.Contains("EmailNote"))
+            {
+                var ids = string.Join(",", msgs.Rows.Cast<DataRow>().Select(r => r["MessageID"].ToString()));
+                var notes = DB.GetDB("exec MBX_GetMessageEmailNotes @uid, @messageIDsCSV", uid,
+                    new JObject { ["messageIDsCSV"] = ids }.ToString());
+                if (!notes.Columns.Contains("err") && notes.Columns.Contains("Note"))
+                {
+                    var byId = notes.Rows.Cast<DataRow>().ToDictionary(r => r["MessageID"].ToString(), r => r["Note"]?.ToString());
+                    msgs.Columns.Add("EmailNote", typeof(string));
+                    foreach (DataRow r in msgs.Rows)
+                        if (byId.TryGetValue(r["MessageID"].ToString(), out var n)) r["EmailNote"] = n;
+                }
+            }
 
             return Ok(new
             {

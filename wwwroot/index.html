@@ -188,6 +188,8 @@
         .cmsfRow:hover { background: var(--mbx-hover); }
         .cmsfRow .cmsfName { font-size: 14px; color: var(--mbx-text); }
         .cmsfRow .cmsfSub { font-size: 12px; color: var(--mbx-muted); }
+        .tmEmailNote { margin: 8px 0 4px; padding: 6px 10px; border-left: 3px solid #3d719c; background: #f5f8fb; font-size: 14px; color: var(--mbx-text); border-radius: 0 6px 6px 0; }
+        .tmEmailNoteHead { font-size: 12px; color: var(--mbx-muted); margin-bottom: 2px; }
         .cmsfFolder { font-size: 14px; color: var(--mbx-text); padding-top: 6px; padding-bottom: 6px; }
         .cmsfCaret { display: inline-block; width: 12px; color: var(--mbx-muted); }
         .cmsfPill { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 8px; background: #e8eef6; color: #335; margin-left: 6px; vertical-align: 1px; }
@@ -1860,7 +1862,10 @@
                 (m.ToNames ? "<span class='tmTo'>to " + escapeHtml(m.ToNames) + "</span>" : "") + "</div>" +
                 "<time class='tmTime' datetime='" + iso + "' title='" + escapeHtml(mbxFullTime(when)) + "'>" +
                 escapeHtml(mbxShortTime(when)) + "</time></div>" +
-                "<div class='tmBody'>" + (escapeHtml(m.Body || "").replace(/\n/g, "<br/>") || "<span class='hint'>(no text)</span>") + "</div>";
+                "<div class='tmBody'>" + (escapeHtml(m.Body || "").replace(/\n/g, "<br/>") || "<span class='hint'>(no text)</span>") + "</div>" +
+                // sql/056 (2026-12-01): the message the sender put in the notification email itself
+                (m.EmailNote ? "<div class='tmEmailNote'><div class='tmEmailNoteHead'>" + 
+                    "Message included in the email</div>" + escapeHtml(m.EmailNote).replace(/\n/g, "<br/>") + "</div>" : "");
             if (atts.length) {
                 var files = atts.map(function (a) {
                     return "<button type='button' class='attFile' title='Download " + escapeHtml(a.FileName) + "' onclick='downloadAttachment(" + a.AttachmentID + ", " +
