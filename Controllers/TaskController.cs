@@ -1,3 +1,4 @@
+using System;
 using Microsoft.AspNetCore.Mvc;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -88,11 +89,61 @@ namespace CMSMailbox.Controllers
             string access = req?.Access ?? "";
             if (access != "manage" && access != "read" && access != "none") return BadRequest();
 
+            // Already shared with this person? Only a NEW share sends the email (not an access change or removal).
+            bool isNew = access != "none" && !AlreadyShared(uid, taskId, req.ShareUid);
+
             var dat = DB.GetDB("exec MBX_SetTaskShare @uid, @taskId, @shareUid, @access, @side", uid,
                 new JObject { ["taskId"] = taskId, ["shareUid"] = req.ShareUid, ["access"] = access, ["side"] = "assignee" }.ToString());
             if (dat.Rows.Count == 0) return NotFound();
             if (dat.Columns.Contains("err")) return Ok(new { status = dat.Rows[0]["err"].ToString() });
+            if (isNew) SendTaskSharedEmail(uid, taskId, req.ShareUid, access);
             return Ok(new { status = "ok" });
+        }
+
+        private static bool AlreadyShared(int uid, int taskId, int shareUid)
+        {
+            var cur = DB.GetDB("exec MBX_GetTaskShares @uid, @taskId, @side", uid,
+                new JObject { ["taskId"] = taskId, ["side"] = "assignee" }.ToString());
+            if (cur.Columns.Contains("err") || !cur.Columns.Contains("UID")) return false;
+            foreach (System.Data.DataRow r in cur.Rows)
+                if (Convert.ToInt32(r["UID"]) == shareUid) return true;
+            return false;
+        }
+
+        // Secure email to the colleague a task was just shared with (John, 2026-12-01): link-only,
+        // like the new-message notification. Best-effort: a failed email never fails the share.
+        private static void SendTaskSharedEmail(int uid, int taskId, int shareUid, string access)
+        {
+            try
+            {
+                var dat = DB.GetDB(
+                    "select mi.MessageID, su.Email, su.Active, me.Fname + ' ' + me.Lname as SharerName, c.Company as SharerCompany " +
+                    "from MBX_Task t join MBX_MessageItem mi on mi.MessageItemID = t.MessageItemID " +
+                    "join Users su on su.UID = @shareUid join Users me on me.UID = @uid " +
+                    "left join Companies c on c.CID = dbo.mycid(me.UID) where t.TaskID = @taskId",
+                    uid, new JObject { ["shareUid"] = shareUid, ["taskId"] = taskId }.ToString());
+                if (dat.Rows.Count == 0 || dat.Columns.Contains("err")) return;
+                var r = dat.Rows[0];
+                string email = r["Email"]?.ToString();
+                if (string.IsNullOrEmpty(email) || !Convert.ToBoolean(r["Active"])) return;
+                Mail.SendTaskSharedNotification(email, shareUid, r["SharerName"]?.ToString(), r["SharerCompany"]?.ToString(),
+                    access, Convert.ToInt32(r["MessageID"]));
+            }
+            catch { }
+        }
+
+        // Who else a task is shared with (sql/055), for the "Shared with you" banner: a colleague it
+        // was shared with sees the list but can't change it. The proc checks the caller can see it.
+        [HttpGet("task/{taskId:int}/shared-with")]
+        public IActionResult SharedWith(int taskId)
+        {
+            int uid = CurrentUID();
+            if (uid == 0) return Unauthorized();
+            System.Data.DataTable dat;
+            try { dat = DB.GetDB("exec MBX_GetTaskSharedWith @uid, @taskId", uid, new JObject { ["taskId"] = taskId }.ToString()); }
+            catch { return NotFound(); }
+            if (dat.Columns.Contains("err")) return NotFound();
+            return Content(JsonConvert.SerializeObject(dat), "application/json");
         }
     }
 

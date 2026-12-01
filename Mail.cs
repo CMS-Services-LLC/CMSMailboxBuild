@@ -196,6 +196,38 @@ namespace CMSMailbox
                     "<p><a href=\"" + link + "\">Open it in the CMS Secure Mailbox</a></p>",
                 Recipient(toUid), NotificationDisclaimer);
 
+            Send(creds, message);
+        }
+
+        // A colleague shared a task with this person (sql/026, 028; John 2026-12-01). Like the
+        // new-message email: no task content, only who shared it, the access and a link.
+        // Keep in step with CMS's MailboxShareController.SendTaskSharedEmail.
+        public static void SendTaskSharedNotification(string email, int toUid, string sharerName, string sharerCompany, string access, int messageId)
+        {
+            var creds = Creds();
+            string from = string.IsNullOrEmpty(sharerName) ? "" :
+                " by " + sharerName + (string.IsNullOrEmpty(sharerCompany) ? "" : " (" + sharerCompany + ")");
+            string link = DB.Url.TrimEnd('/') + "/?message=" + messageId;
+            string what = access == "manage" ? "<b>Manage</b> (you can work on it)" : "<b>Read only</b> (you can open it and follow its status)";
+
+            var message = new MimeMessage();
+            message.From.Add(new MailboxAddress(creds[0], creds[1]));
+            message.To.Add(new MailboxAddress("", email));
+            message.Subject = "A task was shared with you" + from;
+            message.Body = SecureBody(
+                    "<p>A task in the CMS Secure Mailbox was shared with you" +
+                    (string.IsNullOrEmpty(sharerName) ? "" : " by <b>" + System.Net.WebUtility.HtmlEncode(sharerName) +
+                        (string.IsNullOrEmpty(sharerCompany) ? "" : " (" + System.Net.WebUtility.HtmlEncode(sharerCompany) + ")") + "</b>") +
+                    ".</p>" +
+                    "<p>Your access: " + what + ".</p>" +
+                    "<p><a href=\"" + link + "\">Open it in the CMS Secure Mailbox</a></p>",
+                Recipient(toUid), NotificationDisclaimer);
+
+            Send(creds, message);
+        }
+
+        private static void Send(List<string> creds, MimeMessage message)
+        {
             using (var client = new SmtpClient())
             {
                 client.Connect("smtp.office365.com", 587);

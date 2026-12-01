@@ -1245,6 +1245,36 @@
                 .catch(function () { btn.disabled = false; btn.innerText = "Forward"; err.innerText = "The message couldn't be forwarded."; });
         }
 
+        // "Also shared with": everyone the task(s) on this message are shared with (sql/055,
+        // TaskController.SharedWith), read only. Fails quietly (e.g. before 055 is run).
+        function loadSharedWith(items) {
+            var ids = [];
+            (items || []).forEach(function (it) { if (it.TaskID && ids.indexOf(it.TaskID) < 0) ids.push(it.TaskID); });
+            var box = document.getElementById("sharedWithBox");
+            if (!box || !ids.length) return;
+            var forMessage = currentMessageId;
+            Promise.all(ids.map(function (id) {
+                return api("/task/" + id + "/shared-with")
+                    .then(function (r) { return r.ok ? r.json() : []; })
+                    .then(function (rows) { return typeof rows === "string" ? JSON.parse(rows) : rows; })
+                    .catch(function () { return []; });
+            })).then(function (lists) {
+                if (forMessage !== currentMessageId || !document.getElementById("sharedWithBox")) return;
+                var seen = {}, people = [];
+                lists.forEach(function (rows) {
+                    (rows || []).forEach(function (r) {
+                        if (r.IsMe || seen[r.UID]) return;
+                        seen[r.UID] = true;
+                        people.push("<b>" + escapeHtml(r.Name || "") + "</b>" + (r.Company ? " (" + escapeHtml(r.Company) + ")" : "") +
+                            " &middot; " + (r.Access === "manage" ? "Manage" : "Read only"));
+                    });
+                });
+                box.innerHTML = people.length
+                    ? "Also shared with: " + people.join(", ")
+                    : "Not shared with anyone else.";
+            });
+        }
+
         function closeTaskShare(refresh) {
             var ov = document.getElementById("taskShareOverlay");
             if (ov) ov.parentNode.removeChild(ov);
@@ -1961,6 +1991,9 @@
                     "A colleague shared this task with you &middot; <b>" + (assigneeShare === "manage" ? "Manage" : "Read only") + "</b>" +
                     (assigneeShare === "manage" ? " (you can work on it)" : " (you can follow it)") + "</div>";
             }
+            // 2026-12-01 (John, sql/055): a colleague a task was shared with sees who else it's shared with.
+            var showSharedWith = !!(msg.SharedAccess || assigneeShare);
+            if (showSharedWith) html += "<div id='sharedWithBox' class='hint' style='margin:-4px 0 8px 10px'></div>";
             // The conversation (sql/030): starts as just this message, then loadThread() fills in
             // the rest of the thread around it.
             html += "<div id='threadArea'>" + threadCardHtml({
@@ -1989,6 +2022,7 @@
             pane.innerHTML = html;
             pickedFiles.reply = [];
             loadThread(msg.MessageID);
+            if (showSharedWith) loadSharedWith(items);
 
             var itemsArea = document.getElementById("itemsArea");
             items.forEach(function (item) {
