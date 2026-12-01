@@ -137,34 +137,11 @@ namespace CMSMailbox
                 "<div style=\"font-size:14px;color:#222222;\">" + System.Net.WebUtility.HtmlEncode(note).Replace("\r\n", "\n").Replace("\n", "<br>") + "</div></div>";
         }
 
-        public static bool SendActivation(string email, int toUid, string firstName, string link, string username = null, string noteHtml = "")
+        // 2026-12-01 (John): the new layout (WelcomeBody, EmailTemplates\Welcome.html), same as CMS's.
+        // senderName/note: the sender's optional message, when this email replaces the notification.
+        public static bool SendActivation(string email, int toUid, string firstName, string link, string username = null,
+            string senderName = "", string note = "")
         {
-            string body =
-                "<p>Hello " + System.Net.WebUtility.HtmlEncode(firstName) + ",</p>" +
-                "<p>Welcome to CMS Secure Email.</p>" + (noteHtml ?? "") +
-                "<p>An account has been created for you. To get started, you must set your password and enable two-factor authentication (2FA). This only takes a couple of minutes.</p>" +
-                // 2026-11-06 (John): the username too; setup signs straight in, so people didn't know it afterwards.
-                (string.IsNullOrWhiteSpace(username) ? "" :
-                    "<p><b>Your username:</b> " + System.Net.WebUtility.HtmlEncode(username) +
-                    "<br>You'll sign in to CMS and CMS Secure Email with this username and the password you create.</p>") +
-                "<p><b>Activate your account:</b><br><a href=\"" + link + "\">" + link + "</a></p>" +
-                "<p>This link is unique to you and will expire in " + ActivationHours + " hours. It can only be used once.</p>" +
-                "<p><b>What to expect:</b></p>" +
-                "<ol>" +
-                "<li>Click the link above.</li>" +
-                "<li>Create a strong password.</li>" +
-                "<li>Scan the QR code with an authenticator app (such as Google Authenticator, Microsoft Authenticator, Authy, or 1Password) and enter the 6-digit code to confirm.</li>" +
-                "<li>Save your backup codes in a safe place (you will see them after setup).</li>" +
-                "</ol>" +
-                "<p><b>Important security notes:</b></p>" +
-                "<ul>" +
-                "<li>Never share your password or authenticator codes.</li>" +
-                "<li>The activation link is only valid for a limited time.</li>" +
-                "<li>If you did not expect this email, you can safely ignore it or contact support.</li>" +
-                "</ul>" +
-                "<p>If the link has expired or you need help, please contact <a href=\"mailto:" + SupportEmailAddr + "\">" + SupportEmailAddr + "</a> or visit <a href=\"" + SupportUrl + "\">" + SupportUrl + "</a>.</p>" +
-                "<p>Thank you,<br>The CMS Secure Email Team<br>" + CompanyName + "<br>" + SupportEmailAddr + "</p>";
-
             try
             {
                 var creds = Creds();
@@ -172,7 +149,8 @@ namespace CMSMailbox
                 message.From.Add(new MailboxAddress(creds[0], creds[1]));
                 message.To.Add(new MailboxAddress("", email));
                 message.Subject = "Welcome to CMS Secure Email – Activate Your Account";
-                message.Body = SecureBody(body, Recipient(toUid));
+                message.Body = WelcomeBody(firstName, Recipient(toUid), username, link, ActivationHours,
+                    SupportEmailAddr, SupportUrl, senderName, note);
 
                 using (var client = new SmtpClient())
                 {
@@ -192,38 +170,36 @@ namespace CMSMailbox
         // A new secure message (or reply) sent from the mailbox itself (sql/029). Same wording as
         // CMS's notification (MailboxShareController.SendShareNotificationEmails): no content, only
         // a link, and the sender's name and company in the subject.
-        // "New Secure Message" email (John, 2026-12-01; EmailTemplates\\SecureMessage.html, embedded).
-        // Logo + icons go in as embedded images (cid:) so they show without "download pictures".
-        // Keep in step with the other app's copy (CMS csMail / CMSMailbox Mail).
-        public static MimeEntity SecureMessageBody(string fromName, string fromCompany, (string Name, string Company) to,
-            string note, string link, string portalUrl)
+        // The secure-email layout family (John, 2026-12-01): EmailTemplates\*.html, embedded as Email<Name>.html
+        // (SecureMessage, Welcome, and in CMS TaskReminder). The same helpers live in the other app
+        // (CMS csMail / CMSMailbox Mail); keep the two in step and the shared templates identical.
+        // values: placeholder -> already HTML-encoded text; dropBlocks: <!--X-->...<!--/X--> sections to remove.
+        private static string LayoutHtml(string resource, IDictionary<string, string> values, params string[] dropBlocks)
         {
-            string E(string v) => System.Net.WebUtility.HtmlEncode((v ?? "").Trim());
             string html;
-            using (var s = typeof(Mail).Assembly.GetManifestResourceStream("EmailSecureMessage.html"))
+            using (var s = typeof(Mail).Assembly.GetManifestResourceStream(resource))
             using (var r = new System.IO.StreamReader(s))
                 html = r.ReadToEnd();
-
-            note = (note ?? "").Trim();
-            if (note == "")
-                html = System.Text.RegularExpressions.Regex.Replace(html, "<!--NOTE-->.*?<!--/NOTE-->", "",
+            int start = html.IndexOf("<table", System.StringComparison.Ordinal);   // drop the template's header comment
+            if (start > 0) html = html.Substring(start);
+            foreach (var b in dropBlocks)
+                html = System.Text.RegularExpressions.Regex.Replace(html, "<!--" + b + "-->.*?<!--/" + b + "-->", "",
                     System.Text.RegularExpressions.RegexOptions.Singleline);
-            if (note.Length > 1000) note = note.Substring(0, 1000);
+            foreach (var kv in values)
+                html = html.Replace("{{" + kv.Key + "}}", kv.Value);
+            return html;
+        }
 
-            html = html
-                .Replace("{{FROM_NAME}}", E(fromName))
-                .Replace("{{FROM_COMPANY}}", E(fromCompany))
-                .Replace("{{TO_NAME}}", E(to.Name))
-                .Replace("{{TO_COMPANY}}", E(to.Company))
-                .Replace("{{NOTE_HEAD}}", E("Message from " + (string.IsNullOrWhiteSpace(fromName) ? "the sender" : fromName.Trim())).ToUpperInvariant())
-                .Replace("{{NOTE_TEXT}}", E(note).Replace("\r\n", "\n").Replace("\n", "<br>"))
-                .Replace("{{LINK}}", E(link))
-                .Replace("{{PORTAL_URL}}", E(string.IsNullOrEmpty(portalUrl) ? "https://portal.cms-services.net" : portalUrl));
-
+        // The logo and whichever icons the html uses go in as embedded images (cid:), so they show
+        // without "download pictures".
+        private static MimeEntity LayoutBody(string html)
+        {
             var builder = new BodyBuilder();
             foreach (var (res, cid) in new[] { ("EmailLogo.png", "cmslogo"), ("EmailIconLock.png", "icon_lock"),
-                ("EmailIconPerson.png", "icon_person"), ("EmailIconLaptop.png", "icon_laptop"), ("EmailIconShield.png", "icon_shield") })
+                ("EmailIconPerson.png", "icon_person"), ("EmailIconLaptop.png", "icon_laptop"), ("EmailIconShield.png", "icon_shield"),
+                ("EmailIconKey.png", "icon_key"), ("EmailIconClock.png", "icon_clock") })
             {
+                if (!html.Contains("cid:" + cid + "\"")) continue;
                 var st = typeof(Mail).Assembly.GetManifestResourceStream(res);
                 if (st == null) continue;
                 var ms = new System.IO.MemoryStream();
@@ -234,6 +210,60 @@ namespace CMSMailbox
             builder.HtmlBody = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body style=\"margin:0; padding:0; background-color:#ffffff;\">" +
                 html + "</body></html>";
             return builder.ToMessageBody();
+        }
+
+        private static string LayoutEncode(string v) => System.Net.WebUtility.HtmlEncode((v ?? "").Trim());
+        private static string LayoutNoteText(string note)
+        {
+            note = (note ?? "").Trim();
+            if (note.Length > 1000) note = note.Substring(0, 1000);
+            return LayoutEncode(note).Replace("\r\n", "\n").Replace("\n", "<br>");
+        }
+        private static string LayoutNoteHead(string senderName) =>
+            LayoutEncode(("Message from " + (string.IsNullOrWhiteSpace(senderName) ? "the sender" : senderName.Trim())).ToUpperInvariant());
+
+        // "New Secure Message" email (EmailTemplates\SecureMessage.html).
+        public static MimeEntity SecureMessageBody(string fromName, string fromCompany, (string Name, string Company) to,
+            string note, string link, string portalUrl)
+        {
+            var E = (System.Func<string, string>)LayoutEncode;
+            return LayoutBody(LayoutHtml("EmailSecureMessage.html", new Dictionary<string, string>
+            {
+                ["FROM_NAME"] = E(fromName),
+                ["FROM_COMPANY"] = E(fromCompany),
+                ["TO_NAME"] = E(to.Name),
+                ["TO_COMPANY"] = E(to.Company),
+                ["NOTE_HEAD"] = LayoutNoteHead(fromName),
+                ["NOTE_TEXT"] = LayoutNoteText(note),
+                ["LINK"] = E(link),
+                ["PORTAL_URL"] = E(string.IsNullOrEmpty(portalUrl) ? "https://portal.cms-services.net" : portalUrl)
+            }, string.IsNullOrWhiteSpace(note) ? new[] { "NOTE" } : new string[0]));
+        }
+
+        // "Welcome to CMS Secure Email - Activate Your Account" (EmailTemplates\Welcome.html; John 2026-12-01).
+        // note: the sender's optional "Include a message in the email" text (raw), shown when this
+        // activation email takes the place of the new-message notification.
+        public static MimeEntity WelcomeBody(string firstName, (string Name, string Company) to, string username, string link,
+            int hours, string supportEmail, string supportUrl, string senderName = "", string note = "")
+        {
+            var E = (System.Func<string, string>)LayoutEncode;
+            var drop = new List<string>();
+            if (string.IsNullOrWhiteSpace(note)) drop.Add("NOTE");
+            if (string.IsNullOrWhiteSpace(username)) drop.Add("USERNAME");
+            string toLine = E(to.Name) + (string.IsNullOrWhiteSpace(to.Company) ? "" :
+                (string.IsNullOrWhiteSpace(to.Name) ? "" : " ") + "(" + E(to.Company) + ")");
+            return LayoutBody(LayoutHtml("EmailWelcome.html", new Dictionary<string, string>
+            {
+                ["FIRST_NAME"] = E(string.IsNullOrWhiteSpace(firstName) ? "there" : firstName),
+                ["TO_LINE"] = toLine == "" ? "you" : toLine,
+                ["NOTE_HEAD"] = LayoutNoteHead(senderName),
+                ["NOTE_TEXT"] = LayoutNoteText(note),
+                ["USERNAME"] = E(username),
+                ["LINK"] = E(link),
+                ["HOURS"] = hours.ToString(),
+                ["SUPPORT_EMAIL"] = E(supportEmail),
+                ["SUPPORT_URL"] = E(supportUrl)
+            }, drop.ToArray()));
         }
 
         // note: the sender's optional "Include a message in the email" text (raw; the layout encodes it).

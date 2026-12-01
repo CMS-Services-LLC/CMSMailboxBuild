@@ -30,6 +30,9 @@
     <EmbeddedResource Include="wwwroot\images\email\email_person.png" LogicalName="EmailIconPerson.png" />
     <EmbeddedResource Include="wwwroot\images\email\email_laptop.png" LogicalName="EmailIconLaptop.png" />
     <EmbeddedResource Include="wwwroot\images\email\email_shield.png" LogicalName="EmailIconShield.png" />
+    <!-- Welcome / activation email in the same layout (2026-12-01) -->
+    <EmbeddedResource Include="EmailTemplates\Welcome.html" LogicalName="EmailWelcome.html" />
+    <EmbeddedResource Include="wwwroot\images\email\email_key.png" LogicalName="EmailIconKey.png" />
   </ItemGroup>
 
 </Project>

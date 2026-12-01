@@ -1,0 +1,124 @@
+<!-- CMS Secure Email "Welcome / Activate Your Account" email (John, 2026-12-01), in the same layout as
+     SecureMessage.html. Embedded in BOTH apps (CMS MailboxShareController.ActivationBody via
+     csMail.WelcomeBody, CMSMailbox Mail.SendActivation via Mail.WelcomeBody): keep CMS\EmailTemplates\
+     Welcome.html and CMSMailbox\EmailTemplates\Welcome.html identical.
+     Placeholders: {{FIRST_NAME}} {{TO_LINE}} ("Name (Company)") {{NOTE_HEAD}} {{NOTE_TEXT}} {{USERNAME}} {{LINK}}
+     {{HOURS}} {{SUPPORT_EMAIL}} {{SUPPORT_URL}} (values HTML-encoded by the code). The NOTE block is removed
+     when the sender wrote no message, the USERNAME block when the username is unknown. -->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#ffffff;">
+<tr><td align="center" style="padding:0;">
+<table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" style="width:640px; max-width:100%; font-family:Segoe UI, Arial, Helvetica, sans-serif; color:#1f2937;">
+
+  <!-- header: logo + tagline (one image), blue rule -->
+  <tr><td style="padding:20px 24px 14px 24px;">
+    <img src="cid:cmslogo" alt="CMS Services: Simplify Compliance... Improve Performance" width="300" height="59" style="display:block; border:0;">
+  </td></tr>
+  <tr><td style="padding:0 16px;"><div style="height:4px; line-height:4px; font-size:0; background-color:#0b5394;">&nbsp;</div></td></tr>
+
+  <!-- title -->
+  <tr><td style="padding:22px 24px 6px 24px;">
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td valign="middle" style="padding-right:18px;"><img src="cid:icon_key" alt="" width="56" height="56" style="display:block; border:0;"></td>
+      <td valign="middle">
+        <div style="font-size:30px; line-height:36px; font-weight:700; color:#0b2a5b;">Welcome to CMS Secure Email</div>
+        <div style="font-size:16px; line-height:24px; color:#4b5563; padding-top:4px;">An account has been created for you. Activate it to get started.</div>
+      </td>
+    </tr></table>
+  </td></tr>
+
+  <!-- greeting -->
+  <tr><td style="padding:18px 24px 0 24px; font-size:16px; line-height:24px; color:#1f2937;">
+    <div style="padding-bottom:10px;">Hello {{FIRST_NAME}},</div>
+    <div>To get started, set your password and turn on two-factor authentication (2FA). This only takes a couple of minutes.</div>
+  </td></tr>
+
+  <!--NOTE-->
+  <tr><td style="padding:18px 16px 4px 16px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td width="6" style="background-color:#0b5394; font-size:0;">&nbsp;</td>
+      <td style="background-color:#e3eef9; padding:16px 22px;">
+        <div style="font-size:14px; font-weight:700; letter-spacing:0.5px; color:#0b5394; text-transform:uppercase;">{{NOTE_HEAD}}</div>
+        <div style="font-size:18px; line-height:26px; color:#111827; padding-top:8px;">{{NOTE_TEXT}}</div>
+      </td>
+    </tr></table>
+  </td></tr>
+  <!--/NOTE-->
+
+  <!--USERNAME-->
+  <tr><td style="padding:18px 24px 0 24px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td style="border:1px solid #d1d5db; border-radius:6px; padding:14px 18px;">
+        <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+          <td valign="top" style="padding:0 12px 0 0;"><img src="cid:icon_person" alt="" width="28" height="28" style="display:block; border:0;"></td>
+          <td valign="top">
+            <div style="font-size:14px; font-weight:700; color:#0b5394;">Your username</div>
+            <div style="font-size:18px; font-weight:700; color:#111827; padding-top:2px;">{{USERNAME}}</div>
+            <div style="font-size:14px; line-height:20px; color:#4b5563; padding-top:4px;">You'll sign in to CMS and CMS Secure Email with this username and the password you create.</div>
+          </td>
+        </tr></table>
+      </td>
+    </tr></table>
+  </td></tr>
+  <!--/USERNAME-->
+
+  <!-- button (bulletproof: the td carries the colour; text colour on span/font so a visited link stays white) -->
+  <tr><td align="center" style="padding:24px 24px 10px 24px;">
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td align="center" bgcolor="#0b5394" style="background-color:#0b5394; border-radius:6px;">
+        <a href="{{LINK}}" target="_blank" style="display:inline-block; padding:14px 48px; font-size:18px; font-weight:700; color:#ffffff !important; text-decoration:none; border-radius:6px; background-color:#0b5394;"><font color="#ffffff"><span style="color:#ffffff !important; text-decoration:none;">Activate Your Account &rarr;</span></font></a>
+      </td>
+    </tr></table>
+  </td></tr>
+  <tr><td align="center" style="padding:4px 24px 6px 24px; font-size:14px; color:#4b5563;">
+    This link is unique to you, expires in {{HOURS}} hours and can only be used once.
+  </td></tr>
+  <tr><td align="center" style="padding:0 24px 18px 24px; font-size:12px; line-height:18px; color:#6b7280; word-break:break-all;">
+    If the button doesn't work, copy this link into your browser:<br>
+    <a href="{{LINK}}" target="_blank" style="color:#0b5394 !important;"><font color="#0b5394"><span style="color:#0b5394 !important;">{{LINK}}</span></font></a>
+  </td></tr>
+
+  <!-- what to expect / security notes -->
+  <tr><td style="padding:0 24px;"><div style="height:1px; line-height:1px; font-size:0; background-color:#d1d5db;">&nbsp;</div></td></tr>
+  <tr><td style="padding:16px 24px 4px 24px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td width="50%" valign="top" style="padding-right:14px; font-size:14px; line-height:21px; color:#1f2937;">
+        <div style="font-size:15px; font-weight:700; color:#0b2a5b; padding-bottom:6px;">What to expect</div>
+        <div style="padding-bottom:4px;"><b style="color:#0b5394;">1.</b>&nbsp; Click <b>Activate Your Account</b>.</div>
+        <div style="padding-bottom:4px;"><b style="color:#0b5394;">2.</b>&nbsp; Create a strong password.</div>
+        <div style="padding-bottom:4px;"><b style="color:#0b5394;">3.</b>&nbsp; Scan the QR code with an authenticator app (such as Google Authenticator, Microsoft Authenticator, Authy or 1Password) and enter the 6-digit code.</div>
+        <div><b style="color:#0b5394;">4.</b>&nbsp; Save your backup codes somewhere safe (you'll see them after setup).</div>
+      </td>
+      <td width="1" style="border-left:1px solid #d1d5db; font-size:0;">&nbsp;</td>
+      <td width="50%" valign="top" style="padding-left:18px; font-size:14px; line-height:21px; color:#1f2937;">
+        <div style="font-size:15px; font-weight:700; color:#0b2a5b; padding-bottom:6px;">Important security notes</div>
+        <div style="padding-bottom:4px;">&bull;&nbsp; Never share your password or authenticator codes.</div>
+        <div style="padding-bottom:4px;">&bull;&nbsp; The activation link is only valid for a limited time.</div>
+        <div>&bull;&nbsp; If you did not expect this email, you can safely ignore it or contact support.</div>
+      </td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:16px 24px 20px 24px; font-size:14px; line-height:21px; color:#4b5563;">
+    If the link has expired or you need help, contact
+    <a href="mailto:{{SUPPORT_EMAIL}}" style="color:#0b5394 !important;"><font color="#0b5394"><span style="color:#0b5394 !important;">{{SUPPORT_EMAIL}}</span></font></a>
+    or visit <a href="{{SUPPORT_URL}}" target="_blank" style="color:#0b5394 !important;"><font color="#0b5394"><span style="color:#0b5394 !important;">{{SUPPORT_URL}}</span></font></a>.
+    <div style="padding-top:12px; color:#1f2937;">Thank you,<br>The CMS Secure Email Team</div>
+  </td></tr>
+
+  <!-- footer -->
+  <tr><td style="background-color:#eef2f7; padding:18px 24px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td valign="middle" width="52" style="padding-right:14px;"><img src="cid:icon_shield" alt="" width="40" height="44" style="display:block; border:0;"></td>
+      <td valign="middle" style="border-left:1px solid #c3ccd8; padding:0 18px; white-space:nowrap;">
+        <div style="font-size:15px; font-weight:700; color:#0b2a5b;">CMS Secure Mailbox</div>
+        <div style="font-size:13px; color:#4b5563; padding-top:2px;">Private &amp; Confidential</div>
+      </td>
+      <td valign="middle" style="border-left:1px solid #c3ccd8; padding-left:18px; font-size:12px; line-height:18px; color:#4b5563;">
+        This is an automated email from CMS Secure Email for {{TO_LINE}}. Please do not reply to this email.
+        Your activation link is personal: do not forward this email.
+      </td>
+    </tr></table>
+  </td></tr>
+
+</table>
+</td></tr>
+</table>

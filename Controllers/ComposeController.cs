@@ -135,8 +135,7 @@ namespace CMSMailbox.Controllers
                 {
                     string email = r["Email"]?.ToString();
                     if (string.IsNullOrEmpty(email)) continue;
-                    string noteHtml = Mail.EmailNoteHtml(r["SenderName"]?.ToString(), r["SenderCompany"]?.ToString(), emailNote);
-                    if (SendActivationEmailIfNeeded(uid, Convert.ToInt32(r["UID"]), messageId, email, noteHtml)) continue;
+                    if (SendActivationEmailIfNeeded(uid, Convert.ToInt32(r["UID"]), messageId, email, r["SenderName"]?.ToString(), emailNote)) continue;
                     Mail.SendNewMessageNotification(email, Convert.ToInt32(r["UID"]), r["SenderName"]?.ToString(), r["SenderCompany"]?.ToString(), messageId, emailNote);
                 }
                 catch { }
@@ -158,7 +157,7 @@ namespace CMSMailbox.Controllers
         // token goes only into the email; the database keeps its SHA-256. MBX_CreateActivation decides
         // whether this recipient still needs to set up and stores the link only then.
         // Returns true when the activation email was sent.
-        private static bool SendActivationEmailIfNeeded(int fromUid, int toUid, int messageId, string email, string noteHtml = "")
+        private static bool SendActivationEmailIfNeeded(int fromUid, int toUid, int messageId, string email, string senderName = "", string note = "")
         {
             byte[] raw = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
             string token = Convert.ToHexString(raw).ToLowerInvariant();
@@ -189,7 +188,7 @@ namespace CMSMailbox.Controllers
             // The recipient's CMS username, shown in the email (2026-11-06). Read-only lookup of the one recipient.
             var un = DB.GetDB("select UserName from Users where UID = @xuid", fromUid, new JObject { ["xuid"] = toUid }.ToString());
             string username = (un.Rows.Count > 0 && un.Columns.Contains("UserName")) ? un.Rows[0]["UserName"]?.ToString() : null;
-            if (Mail.SendActivation(email, toUid, firstName, link, username, noteHtml)) return true;
+            if (Mail.SendActivation(email, toUid, firstName, link, username, senderName, note)) return true;
 
             // Send failed: retire the unsent link (logged as 'ActivationEmailFailed'); the caller sends the plain notification.
             DB.GetDB("exec MBX_ActivationEmailFailed @uid, @tokenHash", fromUid, new JObject { ["tokenHash"] = tokenHash }.ToString());
