@@ -194,7 +194,7 @@ namespace CMSMailbox.Controllers
 
             // sql/029: email the reply's recipients (link only), as for a new message.
             if (int.TryParse(dat.Rows[0]["MessageID"]?.ToString(), out int newId))
-                ComposeController.NotifyRecipients(uid, newId);
+                ComposeController.NotifyRecipients(uid, newId, req.EmailNote);
 
             return Ok(JsonConvert.SerializeObject(dat));
         }
@@ -209,5 +209,6 @@ namespace CMSMailbox.Controllers
     {
         public string Subject { get; set; }
         public string Body { get; set; }
+        public string EmailNote { get; set; }
     }
 }

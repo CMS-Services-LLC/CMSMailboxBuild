@@ -1169,6 +1169,7 @@
                 "<div id='forwardList' style='flex:1;min-height:120px;max-height:260px;overflow-y:auto;border:1px solid #e0e8f2;border-radius:3px;padding:6px'><p class='hint'>Loading...</p></div>" +
                 "<div class='hint' id='forwardSummary' style='margin:6px 0'></div>" +
                 "<textarea id='forwardNote' rows='4' placeholder='Add a note (optional)' style='width:100%;padding:6px;margin:4px 0;box-sizing:border-box'></textarea>" +
+                emailNoteHtml("forwardEmailNote") +
                 "<div class='err' id='forwardErr'></div>" +
                 "<div style='display:flex;justify-content:flex-end;gap:8px;border-top:1px solid #e0e8f2;padding-top:10px;margin-top:6px'>" +
                 "<button class='secondary' style='width:auto' onclick='closeForward()'>Cancel</button>" +
@@ -1235,7 +1236,7 @@
             api("/inbox/" + messageId + "/forward", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ ToUIDs: to, Note: document.getElementById("forwardNote").value })
+                body: JSON.stringify({ ToUIDs: to, Note: document.getElementById("forwardNote").value, EmailNote: emailNoteValue("forwardEmailNote") })
             })
                 .then(function (r) { if (r.status === 401) { logout(); throw new Error("unauthorized"); } return r.json(); })
                 .then(function (res) {
@@ -1442,6 +1443,26 @@
         // PDF, zipped with the file); a dynamic record becomes a PDF, with or without its notes,
         // zipped with its attachments when asked. CMSNEO builds the file; it is then attached
         // like any picked file (same 25 MB / type limits, uploaded after Send).
+        // "Include a message in the email" (John, 2026-12-01): an optional note shown in the
+        // notification email itself (Mail.EmailNoteHtml). The email isn't secure, so it says so.
+        function emailNoteHtml(id) {
+            return "<div class='emailNoteWrap' style='margin:6px 0'><label style='display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px'>" +
+                "<input type='checkbox' id='" + id + "_on' style='width:auto;margin:0' onchange='var b=document.getElementById(\"" + id + "_box\"); b.hidden=!this.checked; if (this.checked) document.getElementById(\"" + id + "\").focus();' /> Include a message in the email</label>" +
+                "<div id='" + id + "_box' hidden style='margin-top:4px'>" +
+                "<textarea id='" + id + "' maxlength='1000' rows='2' placeholder='Shown in the email itself' style='width:100%;padding:6px;box-sizing:border-box;font:inherit;font-size:14px'></textarea>" +
+                "<div class='hint' style='color:#8a5300'>This message appears in the notification email, which is not secure. Don't include confidential information.</div></div></div>";
+        }
+        function emailNoteValue(id) {
+            var on = document.getElementById(id + "_on"), ta = document.getElementById(id);
+            return on && on.checked && ta ? ta.value.trim() : "";
+        }
+        function clearEmailNote(id) {
+            var on = document.getElementById(id + "_on"), ta = document.getElementById(id), box = document.getElementById(id + "_box");
+            if (on) on.checked = false;
+            if (ta) ta.value = "";
+            if (box) box.hidden = true;
+        }
+
         function attachControlHtml(which) {
             return "<div class='attachMenuWrap" + (which === "reply" ? " up" : "") + "' id='attachWrap_" + which + "'>" +
                 "<button type='button' class='attachBtn' aria-label='Attach files' aria-haspopup='true' aria-expanded='false' title='Attach files (up to 10, 25 MB each)' onclick='toggleAttachMenu(\"" + which + "\")'>" + MBX_ICONS.attach + "Attach files</button>" +
@@ -1926,6 +1947,7 @@
                 // 2026-12-01 (John): the same Attach files control as the reply box
                 "<div style='margin:4px 0 10px'>" + attachControlHtml("compose") +
                 "<span class='attachChips' id='composeFiles' style='display:block;margin-top:4px'></span></div>" +
+                emailNoteHtml("composeEmailNote") +
                 "<div class='err' id='composeError'></div>" +
                 "<button class='primary' id='composeSendBtn' style='width:auto' onclick='sendCompose()'>Send</button> " +
                 "<button class='secondary' style='width:auto' onclick='closeCompose()'>Cancel</button></div>";
@@ -1983,7 +2005,7 @@
             api("/inbox/compose", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ ToUIDs: to, Subject: subject, Body: document.getElementById("composeBody").value })
+                body: JSON.stringify({ ToUIDs: to, Subject: subject, Body: document.getElementById("composeBody").value, EmailNote: emailNoteValue("composeEmailNote") })
             })
                 .then(function (r) { if (r.status === 401) { logout(); throw new Error("unauthorized"); } return r.json(); })
                 .then(function (res) {
@@ -2263,6 +2285,7 @@
                     "<div class='cmpLabel'><label for='replyBody'>Reply to " + escapeHtml((isRecipient ? msg.FromName : msg.ToNames) || (isRecipient ? "sender" : "recipients")) + "</label></div>" +
                     "<textarea id='replyBody' placeholder='Write a reply…' rows='2' oninput='updateReplyButton(); growReplyBody()' onkeydown='if ((event.ctrlKey || event.metaKey) && event.key === \"Enter\") { event.preventDefault(); sendReply(); }'></textarea>" +
                     "<span class='attachChips' id='replyFiles'></span>" +
+                    emailNoteHtml("replyEmailNote") +
                     "<div class='cmpActions'>" +
                     attachControlHtml("reply") +
                     "<div class='cmpStatus' id='replyError' role='status' aria-live='polite'></div>" +
@@ -3381,7 +3404,8 @@
             setReplyStatus("");
             var body = {
                 Subject: document.getElementById("replySubject").value,
-                Body: document.getElementById("replyBody").value
+                Body: document.getElementById("replyBody").value,
+                EmailNote: emailNoteValue("replyEmailNote")
             };
             api("/inbox/" + currentMessageId + "/reply", {
                 method: "POST",
@@ -3398,6 +3422,7 @@
                     var newId = rows.length ? rows[0].MessageID : null;
                     var files = pickedFiles.reply || [];
                     document.getElementById("replyBody").value = "";
+                    clearEmailNote("replyEmailNote");
                     growReplyBody();
                     unlock();   // box is empty now, so the button stays disabled until something is typed
                     // 2026-11-18: show the reply in the conversation right away (it used to appear only

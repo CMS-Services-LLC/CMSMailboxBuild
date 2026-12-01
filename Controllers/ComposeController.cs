@@ -78,7 +78,7 @@ namespace CMSMailbox.Controllers
             DB.GetDB("exec MBX_AddRecipients @messageId, @recipientUIDsCSV", uid,
                 new JObject { ["messageId"] = messageId, ["recipientUIDsCSV"] = string.Join(",", wanted) }.ToString());
 
-            NotifyRecipients(uid, messageId);
+            NotifyRecipients(uid, messageId, req.EmailNote);
             return Ok(new { status = "ok", messageId });
         }
 
@@ -114,7 +114,7 @@ namespace CMSMailbox.Controllers
             if (dat.Columns.Contains("err")) return Ok(new { status = dat.Rows[0]["err"].ToString() });
             int newId = (int)decimal.Parse(dat.Rows[0]["MessageID"].ToString());
 
-            NotifyRecipients(uid, newId);
+            NotifyRecipients(uid, newId, req.EmailNote);
             return Ok(new { status = "ok", messageId = newId });
         }
 
@@ -122,7 +122,8 @@ namespace CMSMailbox.Controllers
         // A recipient who still has to set up (never signed in, or reset by User Admin > Reset >
         // Secure Email Setup) gets the activation email instead, as with CMS's Share/Assign.
         // Best-effort: a failed email never fails the send.
-        public static void NotifyRecipients(int uid, int messageId)
+        // emailNote (2026-12-01, John): the sender's optional message, shown in the email itself.
+        public static void NotifyRecipients(int uid, int messageId, string emailNote = "")
         {
             var dat = DB.GetDB("exec MBX_GetMessageRecipientEmails @uid, @messageId", uid,
                 new JObject { ["messageId"] = messageId }.ToString());
@@ -133,8 +134,9 @@ namespace CMSMailbox.Controllers
                 {
                     string email = r["Email"]?.ToString();
                     if (string.IsNullOrEmpty(email)) continue;
-                    if (SendActivationEmailIfNeeded(uid, Convert.ToInt32(r["UID"]), messageId, email)) continue;
-                    Mail.SendNewMessageNotification(email, Convert.ToInt32(r["UID"]), r["SenderName"]?.ToString(), r["SenderCompany"]?.ToString(), messageId);
+                    string noteHtml = Mail.EmailNoteHtml(r["SenderName"]?.ToString(), r["SenderCompany"]?.ToString(), emailNote);
+                    if (SendActivationEmailIfNeeded(uid, Convert.ToInt32(r["UID"]), messageId, email, noteHtml)) continue;
+                    Mail.SendNewMessageNotification(email, Convert.ToInt32(r["UID"]), r["SenderName"]?.ToString(), r["SenderCompany"]?.ToString(), messageId, noteHtml);
                 }
                 catch { }
             }
@@ -144,7 +146,7 @@ namespace CMSMailbox.Controllers
         // token goes only into the email; the database keeps its SHA-256. MBX_CreateActivation decides
         // whether this recipient still needs to set up and stores the link only then.
         // Returns true when the activation email was sent.
-        private static bool SendActivationEmailIfNeeded(int fromUid, int toUid, int messageId, string email)
+        private static bool SendActivationEmailIfNeeded(int fromUid, int toUid, int messageId, string email, string noteHtml = "")
         {
             byte[] raw = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
             string token = Convert.ToHexString(raw).ToLowerInvariant();
@@ -175,7 +177,7 @@ namespace CMSMailbox.Controllers
             // The recipient's CMS username, shown in the email (2026-11-06). Read-only lookup of the one recipient.
             var un = DB.GetDB("select UserName from Users where UID = @xuid", fromUid, new JObject { ["xuid"] = toUid }.ToString());
             string username = (un.Rows.Count > 0 && un.Columns.Contains("UserName")) ? un.Rows[0]["UserName"]?.ToString() : null;
-            if (Mail.SendActivation(email, toUid, firstName, link, username)) return true;
+            if (Mail.SendActivation(email, toUid, firstName, link, username, noteHtml)) return true;
 
             // Send failed: retire the unsent link (logged as 'ActivationEmailFailed'); the caller sends the plain notification.
             DB.GetDB("exec MBX_ActivationEmailFailed @uid, @tokenHash", fromUid, new JObject { ["tokenHash"] = tokenHash }.ToString());
@@ -270,6 +272,7 @@ namespace CMSMailbox.Controllers
     {
         public List<int> ToUIDs { get; set; }
         public string Note { get; set; }
+        public string EmailNote { get; set; }
     }
 
     public class ComposeRequest
@@ -277,5 +280,6 @@ namespace CMSMailbox.Controllers
         public List<int> ToUIDs { get; set; }
         public string Subject { get; set; }
         public string Body { get; set; }
+        public string EmailNote { get; set; }
     }
 }

@@ -122,11 +122,26 @@ namespace CMSMailbox
 
         // The first-time setup email for a message sent from the mailbox itself. Same wording as CMS's
         // (MailboxShareController.SendActivationEmailIfNeeded); keep the two in step. False if it didn't send.
-        public static bool SendActivation(string email, int toUid, string firstName, string link, string username = null)
+        // 2026-12-01 (John): the sender's optional message, shown in the email itself (empty when none).
+        // Keep in step with CMS's MailboxShareController.EmailNoteHtml.
+        public const int EmailNoteMax = 1000;
+        public static string EmailNoteHtml(string senderName, string senderCompany, string note)
+        {
+            if (string.IsNullOrWhiteSpace(note)) return "";
+            note = note.Trim();
+            if (note.Length > EmailNoteMax) note = note.Substring(0, EmailNoteMax);
+            string from = string.IsNullOrEmpty(senderName) ? "the sender" :
+                System.Net.WebUtility.HtmlEncode(senderName) + (string.IsNullOrEmpty(senderCompany) ? "" : " (" + System.Net.WebUtility.HtmlEncode(senderCompany) + ")");
+            return "<div style=\"border-left:3px solid #3d719c;background:#f5f8fb;padding:8px 12px;margin:12px 0;\">" +
+                "<div style=\"font-size:12px;color:#555555;margin-bottom:4px;\">Message from " + from + ":</div>" +
+                "<div style=\"font-size:14px;color:#222222;\">" + System.Net.WebUtility.HtmlEncode(note).Replace("\r\n", "\n").Replace("\n", "<br>") + "</div></div>";
+        }
+
+        public static bool SendActivation(string email, int toUid, string firstName, string link, string username = null, string noteHtml = "")
         {
             string body =
                 "<p>Hello " + System.Net.WebUtility.HtmlEncode(firstName) + ",</p>" +
-                "<p>Welcome to CMS Secure Email.</p>" +
+                "<p>Welcome to CMS Secure Email.</p>" + (noteHtml ?? "") +
                 "<p>An account has been created for you. To get started, you must set your password and enable two-factor authentication (2FA). This only takes a couple of minutes.</p>" +
                 // 2026-11-06 (John): the username too; setup signs straight in, so people didn't know it afterwards.
                 (string.IsNullOrWhiteSpace(username) ? "" :
@@ -177,7 +192,7 @@ namespace CMSMailbox
         // A new secure message (or reply) sent from the mailbox itself (sql/029). Same wording as
         // CMS's notification (MailboxShareController.SendShareNotificationEmails): no content, only
         // a link, and the sender's name and company in the subject.
-        public static void SendNewMessageNotification(string email, int toUid, string senderName, string senderCompany, int messageId)
+        public static void SendNewMessageNotification(string email, int toUid, string senderName, string senderCompany, int messageId, string noteHtml = "")
         {
             var creds = Creds();
             string from = string.IsNullOrEmpty(senderName) ? "" :
@@ -192,9 +207,10 @@ namespace CMSMailbox
                     "<p>You have a new secure message waiting for you" +
                     (string.IsNullOrEmpty(senderName) ? "" : " from <b>" + System.Net.WebUtility.HtmlEncode(senderName) +
                         (string.IsNullOrEmpty(senderCompany) ? "" : " (" + System.Net.WebUtility.HtmlEncode(senderCompany) + ")") + "</b>") +
-                    ".</p>" +
+                    ".</p>" + (noteHtml ?? "") +
                     "<p><a href=\"" + link + "\">Open it in the CMS Secure Mailbox</a></p>",
-                Recipient(toUid), NotificationDisclaimer);
+                Recipient(toUid), string.IsNullOrEmpty(noteHtml) ? NotificationDisclaimer
+                    : NotificationDisclaimer.Replace("It does not contain", "Apart from the sender's message, it does not contain"));
 
             Send(creds, message);
         }
