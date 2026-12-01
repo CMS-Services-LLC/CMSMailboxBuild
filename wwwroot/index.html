@@ -188,6 +188,8 @@
         .cmsfRow:hover { background: var(--mbx-hover); }
         .cmsfRow .cmsfName { font-size: 14px; color: var(--mbx-text); }
         .cmsfRow .cmsfSub { font-size: 12px; color: var(--mbx-muted); }
+        .cmsfFolder { font-size: 14px; color: var(--mbx-text); padding-top: 6px; padding-bottom: 6px; }
+        .cmsfCaret { display: inline-block; width: 12px; color: var(--mbx-muted); }
         .cmsfPill { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 8px; background: #e8eef6; color: #335; margin-left: 6px; vertical-align: 1px; }
         .attachPick { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: #2c6bd6; font-size: 13px; margin-right: 8px; }
         .attachChips { display: inline; font-size: 12px; color: #444; }
@@ -1498,38 +1500,93 @@
             document.getElementById("cmsfFooter").innerHTML = "<button class='secondary' style='width:auto' onclick='closeCmsFilePicker()'>Cancel</button>";
             document.getElementById("cmsfErr").innerText = "";
             if (!cmsFiles) { body.innerHTML = "<p class='hint'>Loading your CMS files... this can take a few seconds.</p>"; return; }
-            body.innerHTML = "<input id='cmsfFilter' placeholder='Search by file name, folder or company...' style='width:100%;padding:6px;margin:4px 0 8px;box-sizing:border-box' />" +
+            body.innerHTML = "<input id='cmsfFilter' placeholder='Search by file name, folder or company (searches every folder)...' style='width:100%;padding:6px;margin:4px 0 8px;box-sizing:border-box' />" +
                 "<div id='cmsfList' style='flex:1;overflow-y:auto;border:1px solid #e0e8f2;border-radius:3px'></div>" +
                 "<div class='hint' id='cmsfCount' style='margin-top:4px'></div>";
             var filter = document.getElementById("cmsfFilter");
+            filter.value = cmsfFilterText;
             filter.oninput = drawCmsFileRows;
             filter.focus();
             drawCmsFileRows();
         }
 
+        // 2026-12-01 (John): the files in CMS's folder structure. Each row is one file in one folder
+        // (FdrIDs "1,2,3" + Map "Root/Sub/Folder", from zUserFolders). Folders start closed; while
+        // searching, only folders holding a match show, opened. The search and the open folders are
+        // kept when coming Back from a file's options.
+        var cmsfFilterText = "";
+        var cmsfOpen = {};            // folder key -> true when opened by the user
+
+        // [{key, name}] from the root to the file's folder.
+        function cmsFolderPath(f) {
+            var ids = (f.FdrIDs || "").split(",").filter(Boolean);
+            var names = (f.Map || "").split("/");
+            if (!ids.length) return [{ key: "none", name: "(No folder)" }];
+            // a folder name with "/" in it breaks the Map split: keep the ids, name what we can
+            if (names.length !== ids.length) names = ids.map(function (id, i) { return i === ids.length - 1 ? (f.Folder || "Folder") : "…"; });
+            return ids.map(function (id, i) { return { key: ids.slice(0, i + 1).join(","), name: names[i] || "Folder" }; });
+        }
+
         function drawCmsFileRows() {
             var list = document.getElementById("cmsfList");
             if (!list) return;
-            var terms = (document.getElementById("cmsfFilter").value || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+            cmsfFilterText = document.getElementById("cmsfFilter").value || "";
+            var terms = cmsfFilterText.trim().toLowerCase().split(/\s+/).filter(Boolean);
+            var searching = terms.length > 0;
             var rows = cmsFiles.filter(function (f) {
-                var hay = [f.FileName, f.Folder, f.Map, f.Company].join(" ").toLowerCase();
+                var hay = [f.FileName, f.Map, f.Company].join(" ").toLowerCase();
                 return terms.every(function (t) { return hay.indexOf(t) > -1; });
             });
-            var MAX = 300;
-            list.innerHTML = rows.length ? "" : "<p class='hint' style='padding:8px'>No files match.</p>";
-            rows.slice(0, MAX).forEach(function (f) {
-                var row = document.createElement("div");
-                row.className = "cmsfRow";
-                row.innerHTML = "<div class='cmsfName'>" + escapeHtml(f.FileName || "(no name)") +
-                    (f.Dynamic ? "<span class='cmsfPill'>Dynamic record</span>" : "") + "</div>" +
-                    "<div class='cmsfSub'>" + escapeHtml([f.Folder, f.Company].filter(Boolean).join(" · ")) +
-                    (f.HasNotes ? " · has notes" : "") + (f.Attachments ? " · " + f.Attachments + " attachment" + (f.Attachments === 1 ? "" : "s") : "") + "</div>";
-                row.onclick = function () { showCmsFileOptions(f); };
-                list.appendChild(row);
+
+            // Build the tree: node = { key, name, folders: {}, order: [], files: [] }
+            var root = { folders: {}, order: [], files: [] };
+            rows.forEach(function (f) {
+                var node = root;
+                cmsFolderPath(f).forEach(function (p) {
+                    if (!node.folders[p.key]) { node.folders[p.key] = { key: p.key, name: p.name, folders: {}, order: [], files: [] }; node.order.push(p.key); }
+                    node = node.folders[p.key];
+                });
+                node.files.push(f);
             });
-            document.getElementById("cmsfCount").innerText = rows.length > MAX
-                ? "Showing " + MAX + " of " + rows.length + ". Type to narrow the list."
-                : rows.length + " file" + (rows.length === 1 ? "" : "s");
+            var count = function (n) { return n.files.length + n.order.reduce(function (s, k) { return s + count(n.folders[k]); }, 0); };
+            var byName = function (n) { return function (a, b) { return n.folders[a].name.localeCompare(n.folders[b].name); }; };
+
+            list.innerHTML = rows.length ? "" : "<p class='hint' style='padding:8px'>No files match.</p>";
+            var MAX_FILES = 500, shown = 0;
+            var draw = function (node, depth, into) {
+                node.order.sort(byName(node)).forEach(function (k) {
+                    var fd = node.folders[k];
+                    var open = searching || !!cmsfOpen[k];
+                    var row = document.createElement("div");
+                    row.className = "cmsfRow cmsfFolder";
+                    row.style.paddingLeft = (8 + depth * 18) + "px";
+                    row.innerHTML = "<span class='cmsfCaret'>" + (open ? "&#9662;" : "&#9656;") + "</span> &#128193; <b>" + escapeHtml(fd.name) + "</b> <span class='hint'>(" + count(fd) + ")</span>";
+                    row.onclick = function () { cmsfOpen[k] = !cmsfOpen[k]; drawCmsFileRows(); };
+                    if (searching) row.onclick = null;
+                    into.appendChild(row);
+                    if (open) draw(fd, depth + 1, into);
+                });
+                node.files.slice().sort(function (a, b) { return (a.FileName || "").localeCompare(b.FileName || ""); }).forEach(function (f) {
+                    if (shown >= MAX_FILES) return;
+                    shown++;
+                    var row = document.createElement("div");
+                    row.className = "cmsfRow";
+                    row.style.paddingLeft = (8 + depth * 18 + 16) + "px";
+                    row.innerHTML = "<div class='cmsfName'>" + (f.Dynamic ? "&#128203; " : "&#128196; ") + escapeHtml(f.FileName || "(no name)") +
+                        (f.Dynamic ? "<span class='cmsfPill'>Dynamic record</span>" : "") + "</div>" +
+                        "<div class='cmsfSub'>" + escapeHtml(f.Company || "") +
+                        (f.HasNotes ? " · has notes" : "") + (f.Attachments ? " · " + f.Attachments + " attachment" + (f.Attachments === 1 ? "" : "s") : "") + "</div>";
+                    row.onclick = function () { showCmsFileOptions(f); };
+                    into.appendChild(row);
+                });
+            };
+            draw(root, 0, list);
+            var files = {};
+            rows.forEach(function (f) { files[f.FID] = 1; });
+            var n = Object.keys(files).length;
+            document.getElementById("cmsfCount").innerText = (searching ? n + " matching file" : n + " file") + (n === 1 ? "" : "s") +
+                (shown >= MAX_FILES ? ". Showing the first " + MAX_FILES + "; type to narrow the list." : "") +
+                (searching ? "" : " · click a folder to open it");
         }
 
         // Step 2: what to include with the chosen file.
@@ -1537,7 +1594,7 @@
             var body = document.getElementById("cmsfBody");
             var html = "<div style='margin:6px 0 12px'><div class='cmsfName' style='font-weight:700'>" + escapeHtml(f.FileName) +
                 (f.Dynamic ? "<span class='cmsfPill'>Dynamic record</span>" : "") + "</div>" +
-                "<div class='hint'>" + escapeHtml([f.Folder, f.Company].filter(Boolean).join(" · ")) + "</div></div>";
+                "<div class='hint'>" + escapeHtml([cmsFolderPath(f).map(function (p) { return p.name; }).join(" / "), f.Company].filter(Boolean).join(" · ")) + "</div></div>";
             if (f.Dynamic) {
                 html += "<p style='margin:0 0 8px'>This dynamic record is attached as a PDF.</p>" +
                     "<label style='display:block;margin:6px 0'><input type='checkbox' id='cmsfNotes' /> Include notes in the PDF" + (f.HasNotes ? "" : " <span class='hint'>(none visible to you)</span>") + "</label>" +

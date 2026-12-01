@@ -37,11 +37,13 @@ namespace CMSMailbox.Controllers
             if (dat.Columns.Contains("err") || !dat.Columns.Contains("FID")) return Content("[]", "application/json");
 
             string Col(DataRow r, string c) => dat.Columns.Contains(c) && r[c] != DBNull.Value ? r[c].ToString() : "";
-            var seen = new HashSet<int>();
+            // One row per file per folder it sits in (a file can be in more than one), so the
+            // picker can draw CMS's folder tree: FdrIDs "1,2,3" with Map "Root/Sub/Folder" (zUserFolders).
+            var seen = new HashSet<string>();
             var rows = new List<object>();
             foreach (DataRow r in dat.Rows)
             {
-                if (!int.TryParse(Col(r, "FID"), out int fid) || fid == 0 || !seen.Add(fid)) continue;
+                if (!int.TryParse(Col(r, "FID"), out int fid) || fid == 0 || !seen.Add(fid + "|" + Col(r, "FdrIDs"))) continue;
                 int.TryParse(Col(r, "Attachments"), out int atts);
                 rows.Add(new
                 {
@@ -49,6 +51,7 @@ namespace CMSMailbox.Controllers
                     FileName = Col(r, "FileName"),
                     Dynamic = fid < 0 || Col(r, "Type") == "Dynamic",
                     Folder = Col(r, "Folder"),
+                    FdrIDs = Col(r, "FdrIDs"),
                     Map = Col(r, "Map"),
                     Company = Col(r, "Company"),
                     HasNotes = Col(r, "NID") != "",
