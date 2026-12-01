@@ -190,6 +190,18 @@ namespace CMSMailbox
             return html;
         }
 
+        // 2026-12-01 (John): clicked buttons turned purple. Outlook (desktop) wraps a visited link in
+        // span.MsoHyperlinkFollowed with its own colour, which beats inline styles; this resets it, and pins
+        // the button (a.cmsbtn) and blue links (a.cmslink) to their colours in every link state.
+        private const string LayoutStyle = "<style type=\"text/css\">" +
+            "span.MsoHyperlink, span.MsoHyperlinkFollowed { color: inherit !important; mso-style-priority: 99 !important; } " +
+            "a.cmsbtn, a.cmsbtn:link, a.cmsbtn:visited, a.cmsbtn:hover, a.cmsbtn:active, a.cmsbtn span, a.cmsbtn font " +
+            "{ color: #ffffff !important; text-decoration: none !important; } " +
+            "a.cmsbtn, a.cmsbtn:link, a.cmsbtn:visited, a.cmsbtn:hover, a.cmsbtn:active { background-color: #0b5394 !important; } " +
+            "a.cmslink, a.cmslink:link, a.cmslink:visited, a.cmslink:hover, a.cmslink:active, a.cmslink span, a.cmslink font " +
+            "{ color: #0b5394 !important; } " +
+            "</style>";
+
         // The logo and whichever icons the html uses go in as embedded images (cid:), so they show
         // without "download pictures".
         private static MimeEntity LayoutBody(string html)
@@ -207,7 +219,7 @@ namespace CMSMailbox
                 st.Dispose();
                 builder.LinkedResources.Add(cid + ".png", ms.ToArray()).ContentId = cid;
             }
-            builder.HtmlBody = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body style=\"margin:0; padding:0; background-color:#ffffff;\">" +
+            builder.HtmlBody = "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" + LayoutStyle + "</head><body style=\"margin:0; padding:0; background-color:#ffffff;\">" +
                 html + "</body></html>";
             return builder.ToMessageBody();
         }
