@@ -137,7 +137,7 @@ namespace CMSMailbox.Controllers
                     if (string.IsNullOrEmpty(email)) continue;
                     string noteHtml = Mail.EmailNoteHtml(r["SenderName"]?.ToString(), r["SenderCompany"]?.ToString(), emailNote);
                     if (SendActivationEmailIfNeeded(uid, Convert.ToInt32(r["UID"]), messageId, email, noteHtml)) continue;
-                    Mail.SendNewMessageNotification(email, Convert.ToInt32(r["UID"]), r["SenderName"]?.ToString(), r["SenderCompany"]?.ToString(), messageId, noteHtml);
+                    Mail.SendNewMessageNotification(email, Convert.ToInt32(r["UID"]), r["SenderName"]?.ToString(), r["SenderCompany"]?.ToString(), messageId, emailNote);
                 }
                 catch { }
             }

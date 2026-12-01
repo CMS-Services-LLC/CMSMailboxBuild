@@ -1,0 +1,106 @@
+<!-- CMS Secure Mailbox "New Secure Message" email (John, 2026-12-01). One template, embedded in BOTH
+     apps (CMSMailbox Mail.cs and CMS csMail): keep CMS\EmailTemplates\SecureMessage.html identical.
+     Placeholders: {{FROM_NAME}} {{FROM_COMPANY}} {{TO_NAME}} {{TO_COMPANY}} {{NOTE_HEAD}} {{NOTE_TEXT}}
+     {{LINK}} {{PORTAL_URL}} (values HTML-encoded by the code). The NOTE block is removed when there is
+     no message. Images are embedded (cid:) so they show without "download pictures". Email-safe:
+     tables + inline styles only. -->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#ffffff;">
+<tr><td align="center" style="padding:0;">
+<table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" style="width:640px; max-width:100%; font-family:Segoe UI, Arial, Helvetica, sans-serif; color:#1f2937;">
+
+  <!-- header: logo + tagline (one image), blue rule -->
+  <tr><td style="padding:20px 24px 14px 24px;">
+    <img src="cid:cmslogo" alt="CMS Services: Simplify Compliance... Improve Performance" width="300" height="59" style="display:block; border:0;">
+  </td></tr>
+  <tr><td style="padding:0 16px;"><div style="height:4px; line-height:4px; font-size:0; background-color:#0b5394;">&nbsp;</div></td></tr>
+
+  <!-- title -->
+  <tr><td style="padding:22px 24px 6px 24px;">
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td valign="middle" style="padding-right:18px;"><img src="cid:icon_lock" alt="" width="56" height="56" style="display:block; border:0;"></td>
+      <td valign="middle">
+        <div style="font-size:30px; line-height:36px; font-weight:700; color:#0b2a5b;">New Secure Message</div>
+        <div style="font-size:16px; line-height:24px; color:#4b5563; padding-top:4px;">You have received a secure message in the CMS Secure Mailbox.</div>
+      </td>
+    </tr></table>
+  </td></tr>
+
+  <!-- from / to -->
+  <tr><td style="padding:18px 24px 6px 24px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td width="50%" valign="top" style="padding-right:12px;">
+        <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+          <td valign="top" style="padding:2px 10px 0 0;"><img src="cid:icon_person" alt="" width="28" height="28" style="display:block; border:0;"></td>
+          <td valign="top" style="padding:4px 14px 0 0; font-size:16px; font-weight:700; color:#0b5394;">From:</td>
+          <td valign="top">
+            <div style="font-size:16px; font-weight:700; color:#111827;">{{FROM_NAME}}</div>
+            <div style="font-size:14px; color:#4b5563; padding-top:2px;">{{FROM_COMPANY}}</div>
+          </td>
+        </tr></table>
+      </td>
+      <td width="1" style="border-left:1px solid #d1d5db; font-size:0;">&nbsp;</td>
+      <td width="50%" valign="top" style="padding-left:24px;">
+        <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+          <td valign="top" style="padding:2px 10px 0 0;"><img src="cid:icon_person" alt="" width="28" height="28" style="display:block; border:0;"></td>
+          <td valign="top" style="padding:4px 14px 0 0; font-size:16px; font-weight:700; color:#0b5394;">To:</td>
+          <td valign="top">
+            <div style="font-size:16px; font-weight:700; color:#111827;">{{TO_NAME}}</div>
+            <div style="font-size:14px; color:#4b5563; padding-top:2px;">{{TO_COMPANY}}</div>
+          </td>
+        </tr></table>
+      </td>
+    </tr></table>
+  </td></tr>
+
+  <!--NOTE-->
+  <tr><td style="padding:18px 16px 4px 16px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td width="6" style="background-color:#0b5394; font-size:0;">&nbsp;</td>
+      <td style="background-color:#e3eef9; padding:16px 22px;">
+        <div style="font-size:14px; font-weight:700; letter-spacing:0.5px; color:#0b5394; text-transform:uppercase;">{{NOTE_HEAD}}</div>
+        <div style="font-size:18px; line-height:26px; color:#111827; padding-top:8px;">{{NOTE_TEXT}}</div>
+      </td>
+    </tr></table>
+  </td></tr>
+  <!--/NOTE-->
+
+  <!-- button (bulletproof: the td carries the colour) -->
+  <tr><td align="center" style="padding:24px 24px 10px 24px;">
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td align="center" bgcolor="#0b5394" style="background-color:#0b5394; border-radius:6px;">
+        <a href="{{LINK}}" target="_blank" style="display:inline-block; padding:14px 48px; font-size:18px; font-weight:700; color:#ffffff; text-decoration:none; border-radius:6px;">Open Secure Message &rarr;</a>
+      </td>
+    </tr></table>
+  </td></tr>
+  <tr><td align="center" style="padding:4px 24px 18px 24px; font-size:14px; color:#4b5563;">
+    Sign in with your CMS credentials to securely view and respond to this message.
+  </td></tr>
+
+  <!-- portal -->
+  <tr><td style="padding:0 24px;"><div style="height:1px; line-height:1px; font-size:0; background-color:#d1d5db;">&nbsp;</div></td></tr>
+  <tr><td align="center" style="padding:16px 24px 20px 24px;">
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td valign="middle" style="padding-right:12px;"><img src="cid:icon_laptop" alt="" width="36" height="24" style="display:block; border:0;"></td>
+      <td valign="middle" style="font-size:15px; color:#1f2937;">Access other CMS features:&nbsp;
+        <a href="{{PORTAL_URL}}" target="_blank" style="color:#0b5394; font-weight:700; text-decoration:underline;">Log in to CMS Portal &rarr;</a></td>
+    </tr></table>
+  </td></tr>
+
+  <!-- footer -->
+  <tr><td style="background-color:#eef2f7; padding:18px 24px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td valign="middle" width="52" style="padding-right:14px;"><img src="cid:icon_shield" alt="" width="40" height="44" style="display:block; border:0;"></td>
+      <td valign="middle" style="border-left:1px solid #c3ccd8; padding:0 18px; white-space:nowrap;">
+        <div style="font-size:15px; font-weight:700; color:#0b2a5b;">CMS Secure Mailbox</div>
+        <div style="font-size:13px; color:#4b5563; padding-top:2px;">Private &amp; Confidential</div>
+      </td>
+      <td valign="middle" style="border-left:1px solid #c3ccd8; padding-left:18px; font-size:12px; line-height:18px; color:#4b5563;">
+        This is an automated notification from CMS Secure Mailbox. Please do not reply to this email.
+        If you were not expecting this message, contact the sender.
+      </td>
+    </tr></table>
+  </td></tr>
+
+</table>
+</td></tr>
+</table>

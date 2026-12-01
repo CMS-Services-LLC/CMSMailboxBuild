@@ -24,6 +24,12 @@
     </Content>
     <!-- the logo at the top of every secure email (Mail.SecureBody) -->
     <EmbeddedResource Include="wwwroot\images\logo_1704.png" LogicalName="EmailLogo.png" />
+    <!-- "New Secure Message" email (2026-12-01): the layout and its icons (Mail/csMail.SecureMessageBody) -->
+    <EmbeddedResource Include="EmailTemplates\SecureMessage.html" LogicalName="EmailSecureMessage.html" />
+    <EmbeddedResource Include="wwwroot\images\email\email_lock.png" LogicalName="EmailIconLock.png" />
+    <EmbeddedResource Include="wwwroot\images\email\email_person.png" LogicalName="EmailIconPerson.png" />
+    <EmbeddedResource Include="wwwroot\images\email\email_laptop.png" LogicalName="EmailIconLaptop.png" />
+    <EmbeddedResource Include="wwwroot\images\email\email_shield.png" LogicalName="EmailIconShield.png" />
   </ItemGroup>
 
 </Project>

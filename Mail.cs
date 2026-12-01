@@ -192,7 +192,52 @@ namespace CMSMailbox
         // A new secure message (or reply) sent from the mailbox itself (sql/029). Same wording as
         // CMS's notification (MailboxShareController.SendShareNotificationEmails): no content, only
         // a link, and the sender's name and company in the subject.
-        public static void SendNewMessageNotification(string email, int toUid, string senderName, string senderCompany, int messageId, string noteHtml = "")
+        // "New Secure Message" email (John, 2026-12-01; EmailTemplates\\SecureMessage.html, embedded).
+        // Logo + icons go in as embedded images (cid:) so they show without "download pictures".
+        // Keep in step with the other app's copy (CMS csMail / CMSMailbox Mail).
+        public static MimeEntity SecureMessageBody(string fromName, string fromCompany, (string Name, string Company) to,
+            string note, string link, string portalUrl)
+        {
+            string E(string v) => System.Net.WebUtility.HtmlEncode((v ?? "").Trim());
+            string html;
+            using (var s = typeof(Mail).Assembly.GetManifestResourceStream("EmailSecureMessage.html"))
+            using (var r = new System.IO.StreamReader(s))
+                html = r.ReadToEnd();
+
+            note = (note ?? "").Trim();
+            if (note == "")
+                html = System.Text.RegularExpressions.Regex.Replace(html, "<!--NOTE-->.*?<!--/NOTE-->", "",
+                    System.Text.RegularExpressions.RegexOptions.Singleline);
+            if (note.Length > 1000) note = note.Substring(0, 1000);
+
+            html = html
+                .Replace("{{FROM_NAME}}", E(fromName))
+                .Replace("{{FROM_COMPANY}}", E(fromCompany))
+                .Replace("{{TO_NAME}}", E(to.Name))
+                .Replace("{{TO_COMPANY}}", E(to.Company))
+                .Replace("{{NOTE_HEAD}}", E("Message from " + (string.IsNullOrWhiteSpace(fromName) ? "the sender" : fromName.Trim())).ToUpperInvariant())
+                .Replace("{{NOTE_TEXT}}", E(note).Replace("\r\n", "\n").Replace("\n", "<br>"))
+                .Replace("{{LINK}}", E(link))
+                .Replace("{{PORTAL_URL}}", E(string.IsNullOrEmpty(portalUrl) ? "https://portal.cms-services.net" : portalUrl));
+
+            var builder = new BodyBuilder();
+            foreach (var (res, cid) in new[] { ("EmailLogo.png", "cmslogo"), ("EmailIconLock.png", "icon_lock"),
+                ("EmailIconPerson.png", "icon_person"), ("EmailIconLaptop.png", "icon_laptop"), ("EmailIconShield.png", "icon_shield") })
+            {
+                var st = typeof(Mail).Assembly.GetManifestResourceStream(res);
+                if (st == null) continue;
+                var ms = new System.IO.MemoryStream();
+                st.CopyTo(ms);
+                st.Dispose();
+                builder.LinkedResources.Add(cid + ".png", ms.ToArray()).ContentId = cid;
+            }
+            builder.HtmlBody = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body style=\"margin:0; padding:0; background-color:#ffffff;\">" +
+                html + "</body></html>";
+            return builder.ToMessageBody();
+        }
+
+        // note: the sender's optional "Include a message in the email" text (raw; the layout encodes it).
+        public static void SendNewMessageNotification(string email, int toUid, string senderName, string senderCompany, int messageId, string note = "")
         {
             var creds = Creds();
             string from = string.IsNullOrEmpty(senderName) ? "" :
@@ -203,14 +248,7 @@ namespace CMSMailbox
             message.From.Add(new MailboxAddress(creds[0], creds[1]));
             message.To.Add(new MailboxAddress("", email));
             message.Subject = "You have a new secure message" + from;
-            message.Body = SecureBody(
-                    "<p>You have a new secure message waiting for you" +
-                    (string.IsNullOrEmpty(senderName) ? "" : " from <b>" + System.Net.WebUtility.HtmlEncode(senderName) +
-                        (string.IsNullOrEmpty(senderCompany) ? "" : " (" + System.Net.WebUtility.HtmlEncode(senderCompany) + ")") + "</b>") +
-                    ".</p>" + (noteHtml ?? "") +
-                    "<p><a href=\"" + link + "\">Open it in the CMS Secure Mailbox</a></p>",
-                Recipient(toUid), string.IsNullOrEmpty(noteHtml) ? NotificationDisclaimer
-                    : NotificationDisclaimer.Replace("It does not contain", "Apart from the sender's message, it does not contain"));
+            message.Body = SecureMessageBody(senderName, senderCompany, Recipient(toUid), note, link, DB.CmsUrl);
 
             Send(creds, message);
         }
