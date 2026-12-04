@@ -77,6 +77,10 @@ namespace CMSMailbox.Controllers
 
             var content = new MultipartFormDataContent();
             content.Add(new ByteArrayContent(bytes), "file", file.FileName);
+            // Template instruction rows (2026-12-04): "ask" (first try), "ignore" or "keep".
+            string instr = Request.Form["instructions"].ToString();
+            if (instr == "ask" || instr == "ignore" || instr == "keep")
+                content.Add(new StringContent(instr), "instructions");
 
             var client = _httpClientFactory.CreateClient("CmsProxy");
             string url = DB.CmsUrl.TrimEnd('/') + "/main/MailboxDRTaskSubmit?messageItemId=" + messageItemId +

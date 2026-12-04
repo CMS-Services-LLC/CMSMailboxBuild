@@ -329,6 +329,13 @@
         button.primary { background: #2c6bd6; color: #fff; border: none; border-radius: 4px; padding: 8px 16px; cursor: pointer; }
         button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
         button.secondary { background: #eee; border: 1px solid #ccc; border-radius: 4px; padding: 8px 16px; cursor: pointer; }
+        /* Dynamic Report task: template instruction rows found in the upload (2026-12-04) */
+        .drInstr { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--mbx-border); border-left: 4px solid var(--mbx-pending-text);
+            background: var(--mbx-pending-bg); border-radius: 6px; color: var(--mbx-text); font-size: 14px; }
+        .drInstr .drInstrTitle { font-weight: 600; margin-bottom: 4px; }
+        .drInstr ul { margin: 6px 0; padding-left: 20px; color: var(--mbx-muted); font-size: 13px; }
+        .drInstr li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .drInstr .drInstrBtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
         /* ia-viewer.html's ported PopUp() (js/newOpts.js) builds modals as plain divs
            inside its own iframe document — a browser scopes that content to the
            iframe's own small embedded box no matter what CSS the popup itself uses.
@@ -3301,7 +3308,10 @@
             proxy_failed: "The report couldn't be submitted right now. Please try again later."
         };
 
-        function uploadDRTask(messageItemId) {
+        // instructions: "ask" on the first try (CMSNEO answers "instruction_rows" if the file still has
+        // the template's example/instruction rows), then "ignore" or "keep" from the user's choice.
+        // Same check and wording as CMS's Dynamic Reports upload (2026-12-04).
+        function uploadDRTask(messageItemId, instructions) {
             var input = document.getElementById("drFile_" + messageItemId);
             var msg = document.getElementById("drMsg_" + messageItemId);
             var btn = document.getElementById("drUpload_" + messageItemId);
@@ -3310,7 +3320,9 @@
 
             var fd = new FormData();
             fd.append("file", input.files[0]);
+            fd.append("instructions", instructions || "ask");
             btn.disabled = true;
+            input.disabled = true;
             msg.innerText = "Uploading ...";
             api("/item/" + messageItemId + "/drtask/submit", { method: "POST", body: fd })
                 .then(function (r) {
@@ -3323,7 +3335,12 @@
                         refreshTaskCards();
                         return;
                     }
+                    if (res.status === "instruction_rows") {
+                        drAskInstructionRows(messageItemId, res);
+                        return;
+                    }
                     btn.disabled = false;
+                    input.disabled = false;
                     if (res.status === "headers_mismatch") {
                         var parts = [];
                         if (res.missing && res.missing.length) parts.push("Missing columns: " + res.missing.join(", "));
@@ -3335,8 +3352,68 @@
                 })
                 .catch(function () {
                     btn.disabled = false;
+                    input.disabled = false;
                     msg.innerText = "The report couldn't be submitted.";
                 });
+        }
+
+        // The file still has rows that look like the template's instructions or examples
+        // ("ex. AZ", "mm/dd/yyyy", ...). Nothing is loaded yet: show them and let the user choose.
+        function drAskInstructionRows(messageItemId, res) {
+            var msg = document.getElementById("drMsg_" + messageItemId);
+            var btn = document.getElementById("drUpload_" + messageItemId);
+            var input = document.getElementById("drFile_" + messageItemId);
+            var n = res.count || 0;
+            msg.innerHTML = "";
+
+            var box = document.createElement("div");
+            box.className = "drInstr";
+            var title = document.createElement("div");
+            title.className = "drInstrTitle";
+            title.textContent = "Template instructions found";
+            box.appendChild(title);
+
+            var p = document.createElement("div");
+            p.textContent = n + " row" + (n == 1 ? " looks" : "s look") + " like instructions or examples from the template:";
+            box.appendChild(p);
+
+            var ul = document.createElement("ul");
+            (res.samples || []).forEach(function (vals) {
+                var li = document.createElement("li");
+                li.textContent = (vals || []).join("  ·  ");
+                li.title = li.textContent;
+                ul.appendChild(li);
+            });
+            if (n > 5) {
+                var more = document.createElement("li");
+                more.textContent = "... and " + (n - 5) + " more";
+                ul.appendChild(more);
+            }
+            box.appendChild(ul);
+
+            var q = document.createElement("div");
+            q.textContent = "Do you want to ignore " + (n == 1 ? "this row" : "these rows") + " when the report is loaded?";
+            box.appendChild(q);
+
+            var btns = document.createElement("div");
+            btns.className = "drInstrBtns";
+            var ignore = document.createElement("button");
+            ignore.className = "primary";
+            ignore.textContent = "Ignore " + (n == 1 ? "This Row" : "These Rows");
+            ignore.onclick = function () { uploadDRTask(messageItemId, "ignore"); };
+            var keep = document.createElement("button");
+            keep.className = "secondary";
+            keep.textContent = "Keep Them";
+            keep.onclick = function () { uploadDRTask(messageItemId, "keep"); };
+            var cancel = document.createElement("button");
+            cancel.className = "secondary";
+            cancel.textContent = "Cancel";
+            cancel.onclick = function () { msg.innerHTML = ""; btn.disabled = false; input.disabled = false; };
+            btns.appendChild(ignore);
+            btns.appendChild(keep);
+            btns.appendChild(cancel);
+            box.appendChild(btns);
+            msg.appendChild(box);
         }
 
         function downloadItem(messageItemId, label) {
