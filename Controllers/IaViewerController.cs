@@ -540,6 +540,75 @@ namespace CMSMailbox.Controllers
             return File(bytes, contentType);
         }
 
+        // Action Request "Filename:" link (2026-12-04): the CMS file this item's record is an
+        // Action Request on (NEO_IAFormSystemLinks). The ported reportLoadFiles()/ViewFile()
+        // loads CMS's own /Download route, which this app doesn't have, so the popup opened
+        // blank. The client names no fid: it is re-derived here from NEO_IAGetFormData for
+        // this item's own record, which only returns SystemLinkFID when the file is in this
+        // user's own CMS file list. CMSNEO's /Download (Neo_GetFile) checks access again.
+        [HttpGet("SystemLinkFile")]
+        public async Task<IActionResult> SystemLinkFile(int messageItemId, int dl, string token)
+        {
+            int uid = ResolveOneOffUid(token);
+            if (uid == 0) return SysLinkNotFound("one-off token did not resolve to a user");
+
+            var ctx = ResolveAndGateByMessageItem(messageItemId, uid);
+            if (ctx == null) return SysLinkNotFound("access gates failed for this messageItemId");
+            if (ctx.IsNewRecord) return SysLinkNotFound("new-record task item has no linked file");
+
+            int fid = 0;
+            for (int attempt = 0; ; attempt++)
+            {
+                var formData = DB.GetDB("exec NEO_IAGetFormData @uid, @MainID, @FormID", uid,
+                    "{\"MainID\":" + ctx.MainId + ",\"FormID\":\"" + ctx.FormId + "\"}");
+                if (!formData.Columns.Contains("err") && formData.Rows.Count > 0)
+                {
+                    if (formData.Columns.Contains("SystemLinkFID"))
+                        int.TryParse(formData.Rows[0]["SystemLinkFID"]?.ToString(), out fid);
+                    break;
+                }
+                if (attempt >= GateRetryDelaysMs.Length) break;
+                System.Threading.Thread.Sleep(GateRetryDelaysMs[attempt]);
+            }
+            if (fid == 0)
+            {
+                LogAccess(messageItemId, uid, "Denied", "SystemLinkFile: record has no linked file this user can see");
+                return SysLinkNotFound("no SystemLinkFID for this item's record and user");
+            }
+
+            if (string.IsNullOrEmpty(DB.CmsUrl)) return SysLinkNotFound("AppSettings:CmsUrl is not set");
+
+            var mint = DB.GetDB("exec NEO_GetUserToken @uid", uid);
+            string freshToken = (mint.Rows.Count > 0 && mint.Columns.Contains("Token")) ? mint.Rows[0]["Token"].ToString() : null;
+            if (string.IsNullOrEmpty(freshToken)) return SysLinkNotFound("NEO_GetUserToken returned no token");
+
+            var client = _httpClientFactory.CreateClient("CmsProxy");
+            string url = DB.CmsUrl.TrimEnd('/') + "/Download?fid=" + fid +
+                "&dl=" + (dl == 1 ? 1 : 0) + "&token=" + Uri.EscapeDataString(freshToken);
+
+            HttpResponseMessage resp;
+            try { resp = await client.GetAsync(url); }
+            catch (Exception ex) { return SysLinkNotFound("request to CMSNEO threw " + DescribeException(ex)); }
+
+            if (!resp.IsSuccessStatusCode) return SysLinkNotFound("CMSNEO responded " + (int)resp.StatusCode);
+
+            LogAccess(messageItemId, uid, "Served", "SystemLinkFile fid " + fid + (dl == 1 ? " (download)" : ""));
+            var bytes = await resp.Content.ReadAsByteArrayAsync();
+            string contentType = resp.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
+            var cd = resp.Content.Headers.ContentDisposition;
+            if (cd != null) Response.Headers["Content-Disposition"] = cd.ToString();
+            return File(bytes, contentType);
+        }
+
+        // A short message in the viewer frame instead of a blank 404 page (reason only in the log).
+        private IActionResult SysLinkNotFound(string reason)
+        {
+            _logger.LogWarning("{Route} -> 404: {Reason}", "SystemLinkFile", reason);
+            Response.StatusCode = 404;
+            return Content("<!DOCTYPE html><html><body style=\"font-family:'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;color:#5a6780;padding:16px\">" +
+                "This file couldn't be opened here. You may not have access to it in CMS.</body></html>", "text/html");
+        }
+
         // The ported SubmitRecord()'s save flow stages field changes into
         // NEO_GetGeneric300 via this endpoint BEFORE calling _IASubmitDataByGen300_2
         // through the gated main/adHoc dispatcher above — CMS's own HomeController.cs

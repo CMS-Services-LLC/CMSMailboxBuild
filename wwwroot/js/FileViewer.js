@@ -877,6 +877,80 @@ function closeDisputeFileViewer(fid) {
     xx.parentElement.removeChild(xx);
 }
 
+//code:20261204 CMSMailbox: Action Request "Filename:" link (InteractiveForm.js dispSystemLink).
+//CMS opens it with reportLoadFiles()/ViewFile(), which loads CMS's /Download route; this app has
+//none, so the popup opened blank. SystemLinkFile (IaViewerController) finds the file from this
+//message item's own record and proxies CMS's /Download for this user. No fid is sent from here.
+function mbxViewSystemLinkFile() {
+    var itemId = (typeof MBX_CurrentMessageItemId !== "undefined") ? MBX_CurrentMessageItemId : null;
+    if (!itemId) return;
+    var lbl = document.querySelector("#dispSystemLink label");
+    var filename = lbl ? lbl.textContent : "File";
+
+    getData(null, newFormData("_GetUserToken", {}), function (vr) {
+        var tmpToken = "";
+        try { tmpToken = jparse(vr)[0].Token; } catch (e) { tmpToken = ""; }
+        var src = function (dl) {
+            return "SystemLinkFile?messageItemId=" + encodeURIComponent(itemId) + "&dl=" + dl + "&token=" + encodeURIComponent(tmpToken);
+        };
+
+        var old = document.getElementById("fileSysLinkViewer");
+        if (old) old.parentElement.removeChild(old);
+
+        var doc = document.createElement("div");
+        doc.id = "fileSysLinkViewer";
+        doc.className = "fileViewer";
+        doc.style.cssText = "background-color:white;height:" + Math.min(600, window.innerHeight - 40) + "px;width:" + Math.min(900, window.innerWidth - 40) + "px;overflow:hidden;display:flex;flex-direction:column;";
+        extra(doc, true, true);
+
+        var hdr = document.createElement("div");
+        hdr.id = "fileSysLinkViewer_hdr";
+        hdr.className = "PopUpHdr";
+        hdr.style.cssText = "cursor:move;font-weight:bold;font-size:13px;background-color:#1f2943;color:white;min-height:50px;display:flex;align-items:center;gap:8px;padding:0 10px;box-sizing:border-box;";
+        var title = document.createElement("span");
+        title.textContent = filename;
+        title.title = filename;
+        title.style.cssText = "flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+        hdr.appendChild(title);
+
+        var btnDl = document.createElement("label");
+        btnDl.className = "blueButton";
+        btnDl.textContent = "Download";
+        btnDl.onclick = function (ev) {
+            ev.stopPropagation();
+            getData(null, newFormData("_GetUserToken", {}), function (v2) {
+                try { tmpToken = jparse(v2)[0].Token; } catch (e) { }
+                window.open(src(1));
+            });
+        };
+        hdr.appendChild(btnDl);
+
+        var btnClose = document.createElement("label");
+        btnClose.className = "blueButton";
+        btnClose.textContent = "Close";
+        btnClose.onclick = function (ev) { ev.stopPropagation(); doc.parentElement.removeChild(doc); };
+        hdr.appendChild(btnClose);
+        doc.appendChild(hdr);
+
+        var inner = document.createElement("div");
+        inner.style.cssText = "flex:1;min-height:0;position:relative;";
+        var loading = document.createElement("div");
+        loading.className = "sm";
+        loading.style.cssText = "position:absolute;top:12px;left:12px;color:#5a6780;";
+        loading.textContent = "Loading the file ...";
+        inner.appendChild(loading);
+        var frame = document.createElement("iframe");
+        frame.title = filename;
+        frame.style.cssText = "border:0;width:100%;height:100%;background-color:white;";
+        frame.onload = function () { loading.style.display = "none"; };
+        frame.src = src(0);
+        inner.appendChild(frame);
+        doc.appendChild(inner);
+
+        try { dragElement(doc); } catch (e) { }
+    });
+}
+
 function closeFileIAViewer(fid) {
     var xx = document.getElementById("fileIAViewer_" + fid);
     xx.parentElement.removeChild(xx);

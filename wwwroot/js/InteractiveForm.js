@@ -2408,7 +2408,8 @@ function ViewDispGO(js, jsVals, JoinedID, JoinedTitle, jsMgtData, jsMultiAnswers
         "|||label|id=IARecordApproveDecline|class=padLeft10" +
         "|||label|id=IARecordOpenClosed|class=sm padLeft10" +
         "|||label|id=dispButtons|class=padRight10|style=float:right; white-space:nowrap",
-        ((SystemLinkFID) ? "div|id=dispSystemLink|Filename:|||label|class=alink padLeft10|onclick=reportLoadFiles(" + SystemLinkFID + ",'" + SystemLinkFilename + "','" + SystemLinkType + "')|Filename:" + SystemLinkFilename : "")
+        //code:20261204 CMSMailbox: open the linked CMS file through this app's gated SystemLinkFile route (FileViewer.js mbxViewSystemLinkFile); CMS's /Download doesn't exist here, so reportLoadFiles opened a blank popup
+        ((SystemLinkFID) ? "div|id=dispSystemLink|Filename:|||label|class=alink padLeft10|title=Open this file|onclick=mbxViewSystemLinkFile()|" + SystemLinkFilename : "")
 
     ]);
     //code:20261118 CMS ar_001 port: an Action Request on a whole dynamic report or another form record
