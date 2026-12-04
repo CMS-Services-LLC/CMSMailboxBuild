@@ -3287,6 +3287,65 @@ function disEnableSaveButtons(gonow) {
         btns[i].title = (!offOn) ? "" : "Record cannot be released until required fields have been filled in";
         btns[i].disabled = offOn;
     }
+    iaReqRefresh();
+}
+
+//code:20261204 John: when required fields are empty, a button beside Save jumps to each one in turn
+//(cycles back to the first). Counts the same RequiredInput fields disEnableSaveButtons checks.
+function iaReqIsEmpty(el) {
+    return isCheckbox(el) ? !el.checked : (el.value || "").trim() == "";
+}
+function iaReqEmptyList() {
+    var elems = document.getElementsByClassName("RequiredInput"), rtn = [];
+    for (var i = 0; i < elems.length; i++) if (!elems[i].disabled && iaReqIsEmpty(elems[i])) rtn.push(elems[i]);
+    return rtn;
+}
+function iaReqRefresh() {
+    var host = document.getElementById("dispButtons");
+    if (!host) return;
+    var btn = document.getElementById("iaReqNextBtn");
+    var n = iaReqEmptyList().length;
+    if (n == 0) { if (btn) btn.style.display = "none"; return; }
+    if (!btn) {
+        btn = document.createElement("button");
+        btn.id = "iaReqNextBtn";
+        btn.type = "button";
+        btn.className = "longblueButton";
+        btn.style.cssText = "background:#fff;color:#a15c00;border:1px solid #e0a63c;margin-right:10px;width:auto;padding:0 12px;white-space:nowrap";
+        btn.title = "Go to the next required field that is still empty";
+        btn.onclick = iaReqGoNext;
+        host.insertBefore(btn, host.firstChild);
+    }
+    btn.style.display = "";
+    btn.textContent = "Next required field (" + n + " empty) ▸";
+    if (!window.iaReqLiveHooked) {
+        window.iaReqLiveHooked = true;
+        document.addEventListener("input", function (e) {
+            if (e.target && e.target.classList && e.target.classList.contains("RequiredInput")) iaReqRefresh();
+        }, true);
+    }
+}
+function iaReqGoNext() {
+    var list = iaReqEmptyList();
+    iaReqRefresh();
+    if (list.length == 0) return;
+    var cur = document.activeElement, next = list[0];
+    if (cur && cur.classList && cur.classList.contains("RequiredInput")) {
+        for (var i = 0; i < list.length; i++) {
+            if (cur.compareDocumentPosition(list[i]) & Node.DOCUMENT_POSITION_FOLLOWING) { next = list[i]; break; }
+        }
+    } else if (window.iaReqLast && list.indexOf(window.iaReqLast) > -1) {
+        var ix = list.indexOf(window.iaReqLast);
+        next = list[(ix + 1) % list.length];
+    }
+    window.iaReqLast = next;
+    var target = next.offsetParent ? next : (next.closest("tr") || next.parentElement || next);
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    try { next.focus({ preventScroll: true }); } catch (e) { next.focus(); }
+    if (next.iaReqOutline === undefined) next.iaReqOutline = next.style.outline;
+    clearTimeout(next.iaReqTimer);
+    next.style.outline = "2px solid #e0a63c";
+    next.iaReqTimer = setTimeout(function () { next.style.outline = next.iaReqOutline; next.iaReqOutline = undefined; }, 1500);
 }
 
 function buildIASectionLine(jo, join) {
