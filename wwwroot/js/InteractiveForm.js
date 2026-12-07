@@ -5481,7 +5481,7 @@ function mbxShowActionRequestTarget(mainid) {
             var nl = document.createElement("label");
             nl.className = "padLeft10";
             nl.style.color = "#5a6780";
-            nl.textContent = "Not linked to a file, record or report.";
+            nl.textContent = "Not linked to any CMS item.";
             row.appendChild(nl);
             panel.appendChild(row);
             return;
