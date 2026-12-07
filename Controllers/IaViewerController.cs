@@ -557,6 +557,7 @@ namespace CMSMailbox.Controllers
             if (ctx.IsNewRecord) return SysLinkNotFound("new-record task item has no linked file");
 
             int fid = 0;
+            string linkType = "";
             for (int attempt = 0; ; attempt++)
             {
                 var formData = DB.GetDB("exec NEO_IAGetFormData @uid, @MainID, @FormID", uid,
@@ -565,6 +566,8 @@ namespace CMSMailbox.Controllers
                 {
                     if (formData.Columns.Contains("SystemLinkFID"))
                         int.TryParse(formData.Rows[0]["SystemLinkFID"]?.ToString(), out fid);
+                    if (formData.Columns.Contains("SystemLinkType"))
+                        linkType = formData.Rows[0]["SystemLinkType"]?.ToString() ?? "";
                     break;
                 }
                 if (attempt >= GateRetryDelaysMs.Length) break;
@@ -582,9 +585,17 @@ namespace CMSMailbox.Controllers
             string freshToken = (mint.Rows.Count > 0 && mint.Columns.Contains("Token")) ? mint.Rows[0]["Token"].ToString() : null;
             if (string.IsNullOrEmpty(freshToken)) return SysLinkNotFound("NEO_GetUserToken returned no token");
 
+            // 2026-12-07: the linked file's NEO_MYFilesMar2026.Type picks the CMS route, as CMS's
+            // reportLoadFiles() does. 'Application' (exam/application document, negative fid) opens
+            // with ViewExamFile -> /DownloadExamFile?fid=<positive id> (NEO_MGTGetDoc). 'Main'
+            // (fid > 0) and 'Dynamic' (fid < 0, a dynamic report row) both go to /Download.
+            bool isExamFile = string.Equals(linkType, "Application", StringComparison.OrdinalIgnoreCase);
             var client = _httpClientFactory.CreateClient("CmsProxy");
-            string url = DB.CmsUrl.TrimEnd('/') + "/Download?fid=" + fid +
-                "&dl=" + (dl == 1 ? 1 : 0) + "&token=" + Uri.EscapeDataString(freshToken);
+            string url = isExamFile
+                ? DB.CmsUrl.TrimEnd('/') + "/DownloadExamFile?fid=" + Math.Abs(fid) +
+                    "&dl=" + (dl == 1 ? 1 : 0) + "&token=" + Uri.EscapeDataString(freshToken)
+                : DB.CmsUrl.TrimEnd('/') + "/Download?fid=" + fid +
+                    "&dl=" + (dl == 1 ? 1 : 0) + "&token=" + Uri.EscapeDataString(freshToken);
 
             HttpResponseMessage resp;
             try { resp = await client.GetAsync(url); }
@@ -592,7 +603,7 @@ namespace CMSMailbox.Controllers
 
             if (!resp.IsSuccessStatusCode) return SysLinkNotFound("CMSNEO responded " + (int)resp.StatusCode);
 
-            LogAccess(messageItemId, uid, "Served", "SystemLinkFile fid " + fid + (dl == 1 ? " (download)" : ""));
+            LogAccess(messageItemId, uid, "Served", "SystemLinkFile " + (isExamFile ? "exam file " : "fid ") + fid + (dl == 1 ? " (download)" : ""));
             var bytes = await resp.Content.ReadAsByteArrayAsync();
             string contentType = resp.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
             var cd = resp.Content.Headers.ContentDisposition;
@@ -601,12 +612,73 @@ namespace CMSMailbox.Controllers
         }
 
         // A short message in the viewer frame instead of a blank 404 page (reason only in the log).
-        private IActionResult SysLinkNotFound(string reason)
+        private IActionResult SysLinkNotFound(string reason, string route = "SystemLinkFile", string what = "file")
         {
-            _logger.LogWarning("{Route} -> 404: {Reason}", "SystemLinkFile", reason);
+            _logger.LogWarning("{Route} -> 404: {Reason}", route, reason);
             Response.StatusCode = 404;
             return Content("<!DOCTYPE html><html><body style=\"font-family:'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;color:#5a6780;padding:16px\">" +
-                "This file couldn't be opened here. You may not have access to it in CMS.</body></html>", "text/html");
+                "This " + what + " couldn't be opened here. You may not have access to it in CMS.</body></html>", "text/html");
+        }
+
+        // Action Request on another form record (2026-12-07): NEO_IAGetSystemLinkTarget, ElemType
+        // 'Form Record'. Shown read-only as CMS's own PDF of that record. The client names no
+        // target: it is re-derived here from this item's OWN record, the proc only returns it when
+        // the caller's company is on the target's NEO_IAFormRecordACS, and the target must then
+        // pass both gates (Team grant for its form + NEO_IAGetFormData rows) before CMSNEO's
+        // /GetIAPDF builds it for this user.
+        [HttpGet("LinkedRecordPDF")]
+        public async Task<IActionResult> LinkedRecordPDF(int messageItemId, int dl, string token)
+        {
+            const string route = "LinkedRecordPDF";
+            int uid = ResolveOneOffUid(token);
+            if (uid == 0) return SysLinkNotFound("one-off token did not resolve to a user", route, "record");
+
+            var ctx = ResolveAndGateByMessageItem(messageItemId, uid);
+            if (ctx == null) return SysLinkNotFound("access gates failed for this messageItemId", route, "record");
+            if (ctx.IsNewRecord) return SysLinkNotFound("new-record task item has no linked record", route, "record");
+
+            var target = DB.GetDB("exec NEO_IAGetSystemLinkTarget @uid, @MainID", uid, "{\"MainID\":" + ctx.MainId + "}");
+            if (target.Columns.Contains("err") || target.Rows.Count == 0 ||
+                !string.Equals(target.Rows[0]["ElemType"]?.ToString(), "Form Record", StringComparison.OrdinalIgnoreCase) ||
+                !int.TryParse(target.Rows[0]["TargetMainID"]?.ToString(), out int targetMainId) || targetMainId <= 0)
+            {
+                LogAccess(messageItemId, uid, "Denied", route + ": record has no linked form record this user can see");
+                return SysLinkNotFound("no Form Record target for this item's record and user", route, "record");
+            }
+            string targetFormId = target.Rows[0]["TargetFormID"]?.ToString();
+            string gateWhy = string.IsNullOrEmpty(targetFormId) ? "target FormID missing" : GateFailure(uid, targetMainId, targetFormId);
+            if (gateWhy != null)
+            {
+                LogAccess(messageItemId, uid, "Denied", route + " MainID " + targetMainId + ": " + gateWhy);
+                return SysLinkNotFound("target record failed the gates: " + gateWhy, route, "record");
+            }
+
+            if (string.IsNullOrEmpty(DB.CmsUrl)) return SysLinkNotFound("AppSettings:CmsUrl is not set", route, "record");
+
+            var mint = DB.GetDB("exec NEO_GetUserToken @uid", uid);
+            string freshToken = (mint.Rows.Count > 0 && mint.Columns.Contains("Token")) ? mint.Rows[0]["Token"].ToString() : null;
+            if (string.IsNullOrEmpty(freshToken)) return SysLinkNotFound("NEO_GetUserToken returned no token", route, "record");
+
+            string formName = target.Rows[0]["TargetFormName"]?.ToString();
+            string filename = new string(((string.IsNullOrWhiteSpace(formName) ? "Record" : formName) + " " + targetMainId)
+                .Select(c => char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '_' ? c : '_').ToArray()).Trim();
+
+            var client = _httpClientFactory.CreateClient("CmsProxy");
+            string url = DB.CmsUrl.TrimEnd('/') + "/GetIAPDF?MainID=" + targetMainId +
+                "&filename=" + Uri.EscapeDataString(filename) +
+                "&token=" + Uri.EscapeDataString(freshToken);
+
+            HttpResponseMessage resp;
+            try { resp = await client.GetAsync(url); }
+            catch (Exception ex) { return SysLinkNotFound("request to CMSNEO threw " + DescribeException(ex), route, "record"); }
+
+            if (!resp.IsSuccessStatusCode) return SysLinkNotFound("CMSNEO responded " + (int)resp.StatusCode, route, "record");
+
+            LogAccess(messageItemId, uid, "Served", route + " MainID " + targetMainId + (dl == 1 ? " (download)" : ""));
+            var bytes = await resp.Content.ReadAsByteArrayAsync();
+            string contentType = resp.Content.Headers.ContentType?.ToString() ?? "application/pdf";
+            if (dl == 1) return File(bytes, contentType, filename + ".pdf");
+            return File(bytes, contentType);
         }
 
         // The ported SubmitRecord()'s save flow stages field changes into

@@ -5462,7 +5462,8 @@ function RecordHistory(main, mainid) {
 //An Action Request on a whole dynamic report or another form record has no SystemLinkFID;
 //NEO_IAGetSystemLinkTarget (pinned to this item's record in IaViewerController) says what it points at.
 //A Dynamic Report opens in the mailbox's own report viewer (index.html, DRViewController via sql/045):
-//this frame asks the mailbox page to open it. A linked form record is shown as text only.
+//this frame asks the mailbox page to open it. A linked form record opens read-only as its PDF
+//(FileViewer.js mbxViewLinkedRecord -> LinkedRecordPDF, 2026-12-07).
 function mbxShowActionRequestTarget(mainid) {
     if (!mainid || mainid <= 0) return;
     getData(null, newFormData("_IAGetSystemLinkTarget", { mainid: mainid }), function (vr) {
@@ -5476,13 +5477,16 @@ function mbxShowActionRequestTarget(mainid) {
         row.id = "dispSystemLink";
         row.appendChild(document.createTextNode((isReport ? "Dynamic Report" : "Form Application") + ":"));
         var a = document.createElement("label");
-        a.className = isReport ? "alink padLeft10" : "padLeft10";
+        a.className = "alink padLeft10";
         a.textContent = dt.ElemName || "";
         if (isReport) {
             a.title = "Open this report";
             a.onclick = function () {
                 window.parent.postMessage({ mbxOpenReport: true, title: "Dynamic Report: " + (dt.ElemName || "") }, window.location.origin);
             };
+        } else {
+            a.title = "Open this record (read-only)";
+            a.onclick = function () { mbxViewLinkedRecord(dt.ElemName || dt.TargetFormName || ""); };
         }
         row.appendChild(a);
         panel.appendChild(row);

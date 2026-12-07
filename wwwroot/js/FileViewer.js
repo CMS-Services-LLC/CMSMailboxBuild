@@ -880,18 +880,31 @@ function closeDisputeFileViewer(fid) {
 //code:20261204 CMSMailbox: Action Request "Filename:" link (InteractiveForm.js dispSystemLink).
 //CMS opens it with reportLoadFiles()/ViewFile(), which loads CMS's /Download route; this app has
 //none, so the popup opened blank. SystemLinkFile (IaViewerController) finds the file from this
-//message item's own record and proxies CMS's /Download for this user. No fid is sent from here.
+//message item's own record and proxies CMS's /Download (or /DownloadExamFile for an exam
+//document) for this user. No fid is sent from here.
 function mbxViewSystemLinkFile() {
+    var lbl = document.querySelector("#dispSystemLink label");
+    mbxOpenLinkViewer("SystemLinkFile", lbl ? lbl.textContent : "File", "Loading the file ...");
+}
+
+//code:20261207 CMSMailbox: Action Request on another form record (InteractiveForm.js
+//mbxShowActionRequestTarget). Read-only: LinkedRecordPDF (IaViewerController) finds the target
+//from this message item's own record, checks it, and proxies CMS's PDF of it. No MainID is sent.
+function mbxViewLinkedRecord(name) {
+    mbxOpenLinkViewer("LinkedRecordPDF", name || "Form Application", "Loading the record ...");
+}
+
+//One viewer popup for every Action Request target opened from a mailbox record
+//(route = a gated IaViewerController route that takes messageItemId + dl + token).
+function mbxOpenLinkViewer(route, filename, loadingText) {
     var itemId = (typeof MBX_CurrentMessageItemId !== "undefined") ? MBX_CurrentMessageItemId : null;
     if (!itemId) return;
-    var lbl = document.querySelector("#dispSystemLink label");
-    var filename = lbl ? lbl.textContent : "File";
 
     getData(null, newFormData("_GetUserToken", {}), function (vr) {
         var tmpToken = "";
         try { tmpToken = jparse(vr)[0].Token; } catch (e) { tmpToken = ""; }
         var src = function (dl) {
-            return "SystemLinkFile?messageItemId=" + encodeURIComponent(itemId) + "&dl=" + dl + "&token=" + encodeURIComponent(tmpToken);
+            return route + "?messageItemId=" + encodeURIComponent(itemId) + "&dl=" + dl + "&token=" + encodeURIComponent(tmpToken);
         };
 
         var old = document.getElementById("fileSysLinkViewer");
@@ -900,7 +913,10 @@ function mbxViewSystemLinkFile() {
         var doc = document.createElement("div");
         doc.id = "fileSysLinkViewer";
         doc.className = "fileViewer";
-        doc.style.cssText = "background-color:white;height:" + Math.min(600, window.innerHeight - 40) + "px;width:" + Math.min(900, window.innerWidth - 40) + "px;overflow:hidden;display:flex;flex-direction:column;";
+        //clamped to the frame; site.css puts .fileViewer at left:100px, which ran off the right edge when narrow
+        var vw = Math.min(900, window.innerWidth - 20), vh = Math.min(600, window.innerHeight - 20);
+        doc.style.cssText = "background-color:white;height:" + vh + "px;width:" + vw + "px;overflow:hidden;display:flex;flex-direction:column;" +
+            "left:" + Math.max(10, Math.min(100, window.innerWidth - vw - 10)) + "px;top:" + Math.max(10, Math.min(50, window.innerHeight - vh - 10)) + "px;";
         extra(doc, true, true);
 
         var hdr = document.createElement("div");
@@ -937,7 +953,7 @@ function mbxViewSystemLinkFile() {
         var loading = document.createElement("div");
         loading.className = "sm";
         loading.style.cssText = "position:absolute;top:12px;left:12px;color:#5a6780;";
-        loading.textContent = "Loading the file ...";
+        loading.textContent = loadingText || "Loading ...";
         inner.appendChild(loading);
         var frame = document.createElement("iframe");
         frame.title = filename;
