@@ -5475,6 +5475,18 @@ function mbxShowActionRequestTarget(mainid) {
         var isReport = (dt.ElemType == "Dynamic Report");
         var row = document.createElement("div");
         row.id = "dispSystemLink";
+        //code:20261207 the record points at something this user can't open in CMS: say what kind, read-only (IaViewerController)
+        if (dt.NoAccess) {
+            var kind = isReport ? "Dynamic Report" : (dt.ElemType == "Form Record") ? "Form Application" : "File";
+            row.appendChild(document.createTextNode(kind + ":"));
+            var na = document.createElement("label");
+            na.className = "padLeft10";
+            na.style.color = "#5a6780";
+            na.textContent = "You don't have access to this " + kind.toLowerCase() + " in CMS.";
+            row.appendChild(na);
+            panel.appendChild(row);
+            return;
+        }
         row.appendChild(document.createTextNode((isReport ? "Dynamic Report" : "Form Application") + ":"));
         var a = document.createElement("label");
         a.className = "alink padLeft10";

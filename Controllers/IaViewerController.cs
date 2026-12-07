@@ -299,6 +299,27 @@ namespace CMSMailbox.Controllers
                 }
             }
 
+            // 2026-12-07 (John: "a display for every type, even if readonly"): NEO_IAGetSystemLinkTarget
+            // only returns a target the caller can open, and file targets only come back through
+            // NEO_IAGetFormData's SystemLinkFID when the file is in the caller's own CMS file list. So
+            // an Action Request on something the caller can't see showed no line at all. Say only
+            // which KIND of thing it points at (never its name or id); mainid is already pinned to
+            // this item's own record above, which the caller passed both gates for.
+            if (!ctx.IsNewRecord && string.Equals(action, "_IAGetSystemLinkTarget", StringComparison.OrdinalIgnoreCase)
+                && (dat.Rows.Count == 0 || dat.Columns.Contains("err")))
+            {
+                var kind = DB.GetDB(
+                    "select top 1 sl.ElemType from NEO_IAFormSystemLinks sl " +
+                    "join NEO_IAFormRecords fr on fr.RecordID = sl.RecordID and fr.id = @mainId " +
+                    "where sl.active = 1 order by sl.id desc",
+                    uid, "{\"mainId\":\"" + ctx.MainId + "\"}");
+                if (kind.Rows.Count > 0 && !kind.Columns.Contains("err"))
+                {
+                    LogAccess(messageItemId, uid, "Served", action + " (target not visible to this user: " + kind.Rows[0]["ElemType"] + ")");
+                    return Content(JsonConvert.SerializeObject(new[] { new { ElemType = kind.Rows[0]["ElemType"]?.ToString() ?? "", NoAccess = 1 } }), "application/json");
+                }
+            }
+
             LogAccess(messageItemId, uid, "Served", action);
 
             // First save of a new-record task: the proc created the record and returned
