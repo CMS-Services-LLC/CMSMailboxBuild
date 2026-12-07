@@ -271,8 +271,30 @@
             .itemCard, .rtRow { flex-wrap: wrap; gap: 10px 12px; padding: 12px; }
             .icStatus { min-width: 0; border-right: none; padding-right: 0; flex-basis: 100%; }
         }
-        #composeTo { border: 1px solid #ccc; border-radius: 4px; max-height: 180px; overflow-y: auto; padding: 4px 6px; }
-        #composeTo label { display: block; font-size: 13px; padding: 2px 0; cursor: pointer; }
+        /* 2026-12-07 (John): New message recipients = tick companies, then tick people (several of each);
+           each ticked person becomes a chip (mbxRc*). Side by side when wide, stacked when narrow. */
+        .mbxRcPick { display: flex; gap: 10px; margin: 4px 0 8px; }
+        .mbxRcBox { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--mbx-input-border); border-radius: 8px; background: #fff; }
+        .mbxRcBox.co { flex: 0 1 38%; }
+        .mbxRcBox.ppl { flex: 1 1 62%; }
+        .mbxRcHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--mbx-divider); font-size: 13px; font-weight: 600; color: var(--mbx-text); }
+        .mbxRcList { max-height: 200px; overflow-y: auto; padding: 4px 0; }
+        .mbxRcList label { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 14px; color: var(--mbx-text); cursor: pointer; }
+        .mbxRcList label:hover { background: var(--mbx-hover); }
+        .mbxRcList label input { margin: 0; flex: 0 0 auto; }
+        .mbxRcList label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+        .mbxRcList .mbxRcSub { color: var(--mbx-muted); font-size: 12px; }
+        .mbxRcGroup { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px 2px; font-size: 12px; font-weight: 600; color: var(--mbx-muted); }
+        .mbxRcLink { border: none; background: none; padding: 0; font: inherit; font-size: 12px; font-weight: 400; color: var(--mbx-accent); cursor: pointer; white-space: nowrap; }
+        .mbxRcLink:hover { text-decoration: underline; }
+        .mbxRcNote { padding: 8px 10px; font-size: 13px; color: var(--mbx-muted); }
+        .mbxRcChips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+        .mbxRcChips .mbxRcEmpty { font-size: 13px; color: var(--mbx-muted); }
+        .mbxRcChip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 3px 4px 3px 12px; border: 1px solid var(--mbx-border); border-radius: 999px; background: var(--mbx-selected); color: var(--mbx-text); font-size: 13px; }
+        .mbxRcChip .mbxRcName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mbxRcChip button { width: 22px; height: 22px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 50%; background: none; color: var(--mbx-muted); font-size: 16px; line-height: 1; cursor: pointer; padding: 0; }
+        .mbxRcChip button:hover { background: var(--mbx-disabled-bg); color: var(--mbx-text); }
+        @container msgpane (max-width: 560px) { .mbxRcPick { flex-direction: column; } .mbxRcBox.co, .mbxRcBox.ppl { flex: 0 0 auto; } .mbxRcBox.co .mbxRcList { max-height: 140px; } }
         /* The only filled button in the message view is Send: buttons inside items are outlined. */
         .itemCard button.primary { background: #fff; color: var(--mbx-accent); border: 1px solid var(--mbx-accent); border-radius: 8px; }
         .itemCard button.primary:hover:not(:disabled) { background: var(--mbx-selected); }
@@ -1951,9 +1973,14 @@
             pickedFiles.compose = [];
             document.getElementById("messagePane").innerHTML =
                 "<div id='messageScroll'><h3>New secure message</h3>" +
-                "<label class='hint'>To</label><input id='composeFilter' placeholder='Search people...' style='width:100%;padding:6px;margin:4px 0;box-sizing:border-box' oninput='renderComposeTo()' />" +
-                "<div id='composeTo'><p class='hint'>Loading...</p></div>" +
-                "<div class='hint' id='composeToSummary' style='margin:4px 0 10px'></div>" +
+                // 2026-12-07 (John): pick a Company, then a Person; each person becomes a chip.
+                "<label class='hint'>To</label>" +
+                "<div class='mbxRcPick'>" +
+                "<div class='mbxRcBox co'><div class='mbxRcHead'><span>Companies</span><span id='mbxRcCoAll'></span></div>" +
+                "<div class='mbxRcList' id='mbxRcCoList'><div class='mbxRcNote'>Loading...</div></div></div>" +
+                "<div class='mbxRcBox ppl'><div class='mbxRcHead'><span>People</span><span id='mbxRcPplCount' class='mbxRcSub'></span></div>" +
+                "<div class='mbxRcList' id='mbxRcPplList'><div class='mbxRcNote'>Select a company first</div></div></div></div>" +
+                "<div class='mbxRcChips' id='mbxRcChips'></div>" +
                 "<label class='hint'>Subject</label><input id='composeSubject' style='width:100%;padding:6px;margin:4px 0 10px;box-sizing:border-box' />" +
                 "<label class='hint'>Message</label><textarea id='composeBody' rows='8' style='width:100%;padding:6px;margin:4px 0;box-sizing:border-box'></textarea>" +
                 // 2026-12-01 (John): the same Attach files control as the reply box
@@ -1967,37 +1994,188 @@
                 .then(function (r) { if (r.status === 401) { logout(); throw new Error("unauthorized"); } return r.json(); })
                 .then(function (txt) {
                     composeRecipients = (typeof txt === "string" ? JSON.parse(txt) : txt).map(function (u) { u.checked = false; return u; });
-                    renderComposeTo();
+                    mbxRcCos = {};
+                    mbxRcSeq = 0;
+                    mbxRcRender();
                 })
-                .catch(function () { var el = document.getElementById("composeTo"); if (el) el.innerHTML = "<p class='err'>Couldn't load the people you can write to.</p>"; });
+                .catch(function () {
+                    var el = document.getElementById("mbxRcChips");
+                    if (!el) return;
+                    el.innerHTML = "";
+                    var p = document.createElement("span");
+                    p.className = "err";
+                    p.textContent = "Couldn't load the people you can write to.";
+                    el.appendChild(p);
+                });
         }
 
-        function renderComposeTo() {
-            var box = document.getElementById("composeTo");
-            if (!box) return;
-            var q = (document.getElementById("composeFilter").value || "").trim().toLowerCase();
+        // ---- New message recipients: tick companies -> tick people -> chips -------------
+        // Several companies and several people at a time (2026-12-07, John). The people come
+        // from /inbox/compose-recipients as before; the server re-checks every one on send.
+        var mbxRcCos = {};   // company name -> true when ticked
+        var mbxRcSeq = 0;    // order people were added, so chips appear in picking order
+
+        function mbxRcCompanies() {
+            var counts = {}, names = [];
+            composeRecipients.forEach(function (u) {
+                var c = u.Company || "";
+                if (!(c in counts)) { counts[c] = 0; names.push(c); }
+                counts[c]++;
+            });
+            names.sort(function (a, b) { a = a.toLowerCase(); b = b.toLowerCase(); return a < b ? -1 : a > b ? 1 : 0; });
+            return names.map(function (c) { return { name: c, n: counts[c] }; });
+        }
+
+        function mbxRcLinkBtn(text, onclick) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = "mbxRcLink";
+            b.textContent = text;
+            b.onclick = onclick;
+            return b;
+        }
+
+        function mbxRcNote(box, text) {
+            var d = document.createElement("div");
+            d.className = "mbxRcNote";
+            d.textContent = text;
+            box.appendChild(d);
+        }
+
+        function mbxRcCheckRow(text, sub, checked, onchange) {
+            var l = document.createElement("label");
+            var cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.checked = checked;
+            cb.onchange = function () { onchange(cb.checked); };
+            var t = document.createElement("span");
+            t.textContent = text;
+            t.title = text + (sub ? " " + sub : "");
+            l.appendChild(cb);
+            l.appendChild(t);
+            if (sub) {
+                var s2 = document.createElement("span");
+                s2.className = "mbxRcSub";
+                s2.textContent = sub;
+                l.appendChild(s2);
+            }
+            return l;
+        }
+
+        function mbxRcRender() {
+            var cos = mbxRcCompanies();
+            if (cos.length === 1) mbxRcCos[cos[0].name] = true;
+            mbxRcRenderCompanies(cos);
+            mbxRcRenderPeople();
+            mbxRcRenderChips();
+        }
+
+        function mbxRcRenderCompanies(cos) {
+            cos = cos || mbxRcCompanies();
+            var box = document.getElementById("mbxRcCoList");
+            var all = document.getElementById("mbxRcCoAll");
+            if (!box || !all) return;
             box.innerHTML = "";
-            var shown = composeRecipients.filter(function (u) {
-                return u.checked || !q || [u.Name, u.Email, u.Company].join(" ").toLowerCase().indexOf(q) > -1;
+            all.innerHTML = "";
+            if (!cos.length) { mbxRcNote(box, "No one to write to"); return; }
+            var allOn = cos.every(function (c) { return mbxRcCos[c.name]; });
+            if (cos.length > 1) {
+                all.appendChild(mbxRcLinkBtn(allOn ? "Clear" : "All companies", function () {
+                    cos.forEach(function (c) { if (allOn) delete mbxRcCos[c.name]; else mbxRcCos[c.name] = true; });
+                    mbxRcRenderCompanies(cos);
+                    mbxRcRenderPeople();
+                }));
+            }
+            cos.forEach(function (c) {
+                box.appendChild(mbxRcCheckRow(c.name || "(No company)", "(" + c.n + (c.n === 1 ? " person" : " people") + ")", !!mbxRcCos[c.name], function (on) {
+                    if (on) mbxRcCos[c.name] = true; else delete mbxRcCos[c.name];
+                    mbxRcRenderCompanies(cos);
+                    mbxRcRenderPeople();
+                }));
             });
-            if (!shown.length) box.innerHTML = "<p class='hint'>No one matches.</p>";
-            shown.forEach(function (u) {
-                var l = document.createElement("label");
-                var cb = document.createElement("input");
-                cb.type = "checkbox";
-                cb.checked = u.checked;
-                cb.onchange = function () { u.checked = cb.checked; renderComposeSummary(); };
-                l.appendChild(cb);
-                l.appendChild(document.createTextNode(" " + u.Name + " (" + (u.Company || "") + ")"));
-                box.appendChild(l);
-            });
-            renderComposeSummary();
         }
 
-        function renderComposeSummary() {
-            var picked = composeRecipients.filter(function (u) { return u.checked; });
-            var el = document.getElementById("composeToSummary");
-            if (el) el.textContent = picked.length ? "To: " + picked.map(function (u) { return u.Name; }).join(", ") : "Choose at least one person.";
+        function mbxRcRenderPeople() {
+            var box = document.getElementById("mbxRcPplList");
+            var count = document.getElementById("mbxRcPplCount");
+            if (!box) return;
+            var keep = box.scrollTop;
+            box.innerHTML = "";
+            var picked = composeRecipients.filter(function (u) { return u.checked; }).length;
+            if (count) count.textContent = picked ? picked + " added" : "";
+            var cos = mbxRcCompanies().filter(function (c) { return mbxRcCos[c.name]; });
+            if (!cos.length) { mbxRcNote(box, composeRecipients.length ? "Select a company first" : "No one to write to"); return; }
+            cos.forEach(function (c) {
+                var people = composeRecipients.filter(function (u) { return (u.Company || "") === c.name; });
+                var allOn = people.every(function (u) { return u.checked; });
+                var g = document.createElement("div");
+                g.className = "mbxRcGroup";
+                var gn = document.createElement("span");
+                gn.textContent = c.name || "(No company)";
+                g.appendChild(gn);
+                g.appendChild(mbxRcLinkBtn(allOn ? "Clear" : "Select all", function () {
+                    people.forEach(function (u) { mbxRcSet(u, !allOn); });
+                    mbxRcRenderPeople();
+                    mbxRcRenderChips();
+                }));
+                box.appendChild(g);
+                people.forEach(function (u) {
+                    box.appendChild(mbxRcCheckRow(u.Name, u.Email || "", !!u.checked, function (on) {
+                        mbxRcSet(u, on);
+                        mbxRcRenderPeople();
+                        mbxRcRenderChips();
+                    }));
+                });
+            });
+            box.scrollTop = keep;
+        }
+
+        function mbxRcSet(u, on) {
+            if (on && !u.checked) u.pickedAt = ++mbxRcSeq;
+            u.checked = !!on;
+            if (on) {
+                var err = document.getElementById("composeError");
+                if (err && err.innerText === "Choose at least one person.") err.innerText = "";
+            }
+        }
+
+        function mbxRcRemove(uid) {
+            composeRecipients.forEach(function (u) { if (u.UID === uid) mbxRcSet(u, false); });
+            mbxRcRenderPeople();
+            mbxRcRenderChips();
+        }
+
+        function mbxRcRenderChips() {
+            var box = document.getElementById("mbxRcChips");
+            if (!box) return;
+            box.innerHTML = "";
+            var picked = composeRecipients.filter(function (u) { return u.checked; })
+                .sort(function (a, b) { return (a.pickedAt || 0) - (b.pickedAt || 0); });
+            if (!picked.length) {
+                var e = document.createElement("span");
+                e.className = "mbxRcEmpty";
+                e.textContent = "No one added yet. Tick one or more companies, then the people to send to.";
+                box.appendChild(e);
+                return;
+            }
+            picked.forEach(function (u) {
+                var label = u.Name + " (" + (u.Company || "") + ")";
+                var chip = document.createElement("span");
+                chip.className = "mbxRcChip";
+                chip.title = label + (u.Email ? " <" + u.Email + ">" : "");
+                var nm = document.createElement("span");
+                nm.className = "mbxRcName";
+                nm.textContent = label;
+                var x = document.createElement("button");
+                x.type = "button";
+                x.textContent = "\u00d7";
+                x.title = "Remove " + u.Name;
+                x.setAttribute("aria-label", "Remove " + u.Name);
+                x.onclick = function () { mbxRcRemove(u.UID); };
+                chip.appendChild(nm);
+                chip.appendChild(x);
+                box.appendChild(chip);
+            });
         }
 
         function closeCompose() {
