@@ -5475,6 +5475,17 @@ function mbxShowActionRequestTarget(mainid) {
         var isReport = (dt.ElemType == "Dynamic Report");
         var row = document.createElement("div");
         row.id = "dispSystemLink";
+        //code:20261207 an Action Request form whose record isn't linked to anything (IaViewerController)
+        if (dt.NotLinked) {
+            row.appendChild(document.createTextNode("Action Request:"));
+            var nl = document.createElement("label");
+            nl.className = "padLeft10";
+            nl.style.color = "#5a6780";
+            nl.textContent = "Not linked to a file, record or report.";
+            row.appendChild(nl);
+            panel.appendChild(row);
+            return;
+        }
         //code:20261207 the record points at something this user can't open in CMS: say what kind, read-only (IaViewerController)
         if (dt.NoAccess) {
             var kind = isReport ? "Dynamic Report" : (dt.ElemType == "Form Record") ? "Form Application" : "File";

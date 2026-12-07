@@ -318,6 +318,19 @@ namespace CMSMailbox.Controllers
                     LogAccess(messageItemId, uid, "Served", action + " (target not visible to this user: " + kind.Rows[0]["ElemType"] + ")");
                     return Content(JsonConvert.SerializeObject(new[] { new { ElemType = kind.Rows[0]["ElemType"]?.ToString() ?? "", NoAccess = 1 } }), "application/json");
                 }
+                // No link at all, but the form is an Action Request form (NEO_IAFormSystemLinkTypes,
+                // CMS Manage Applications "Action Request" setting): say it isn't linked to anything.
+                if (!kind.Columns.Contains("err") && !string.IsNullOrEmpty(ctx.FormId))
+                {
+                    var arForm = DB.GetDB(
+                        "select top 1 TypeID from NEO_IAFormSystemLinkTypes where FormID = @formId and Active = 1",
+                        uid, JsonConvert.SerializeObject(new JObject { ["formId"] = ctx.FormId }));
+                    if (arForm.Rows.Count > 0 && !arForm.Columns.Contains("err"))
+                    {
+                        LogAccess(messageItemId, uid, "Served", action + " (Action Request not linked)");
+                        return Content(JsonConvert.SerializeObject(new[] { new { ElemType = "", NotLinked = 1 } }), "application/json");
+                    }
+                }
             }
 
             LogAccess(messageItemId, uid, "Served", action);
