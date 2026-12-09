@@ -151,6 +151,18 @@
         #messagePane a:focus-visible, #messagePane button:focus-visible, #messagePane input:focus-visible, #messagePane [tabindex]:focus-visible { outline: 2px solid var(--mbx-accent); outline-offset: 2px; }
         /* Header: logo left; Archive / Forward / More top right with the secure-message line under
            them; then the always-visible Subject row and a hairline. */
+        /* 2026-12-09 (John): the message was sent, but the email telling some recipients about it
+           didn't go out (no address on file, address refused, mail server down). Under the header. */
+        .mbxEmailNotice { flex-shrink: 0; margin: 10px 32px 0; padding: 10px 12px 10px 14px; border: 1px solid #f0c36d; border-left: 4px solid #e0a100; border-radius: 6px; background: var(--mbx-pending-bg); color: var(--mbx-text); font-size: 13px; display: flex; gap: 10px; align-items: flex-start; }
+        .mbxEmailNotice .enIcon { flex-shrink: 0; width: 18px; height: 18px; color: var(--mbx-pending-text); margin-top: 1px; }
+        .mbxEmailNotice .enBody { flex: 1; min-width: 0; }
+        .mbxEmailNotice .enTitle { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+        .mbxEmailNotice ul { margin: 0 0 6px; padding-left: 18px; }
+        .mbxEmailNotice li { margin: 2px 0; overflow-wrap: anywhere; }
+        .mbxEmailNotice .enWhy { color: var(--mbx-muted); }
+        .mbxEmailNotice .enFoot { color: var(--mbx-muted); }
+        .mbxEmailNotice .enClose { flex-shrink: 0; border: 0; background: transparent; color: var(--mbx-muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+        .mbxEmailNotice .enClose:hover { color: var(--mbx-text); }
         #msgHeader { flex-shrink: 0; padding: 16px 32px 0; }
         #msgHeader .mhTop { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
         #msgHeader .mhLogo { height: 58px; width: auto; max-width: 100%; display: block; }
@@ -267,6 +279,7 @@
         @container msgpane (max-width: 620px) {
             #messageScroll, #replyBox { padding-left: 16px; padding-right: 16px; }
             #msgHeader { padding: 12px 16px 0; }
+            .mbxEmailNotice { margin: 8px 16px 0; }
             #msgHeader .mhLogo { height: 44px; }
             .itemCard, .rtRow { flex-wrap: wrap; gap: 10px 12px; padding: 12px; }
             .icStatus { min-width: 0; border-right: none; padding-right: 0; flex-basis: 100%; }
@@ -1282,6 +1295,13 @@
                         return;
                     }
                     closeForward();
+                    if (res.emailFailed && res.emailFailed.length) {
+                        if (Number(currentMessageId) === Number(messageId)) { showEmailNotice(res.emailFailed, "The forward"); return; }
+                        pendingEmailNotice = { messageId: res.messageId, failed: res.emailFailed, what: "The forward" };
+                        setFolder("sent");
+                        openMessage(res.messageId);
+                        return;
+                    }
                     alert("Forwarded to " + to.length + " " + (to.length === 1 ? "person" : "people") + ". You'll find it in Sent.");
                 })
                 .catch(function () { btn.disabled = false; btn.innerText = "Forward"; err.innerText = "The message couldn't be forwarded."; });
@@ -2205,6 +2225,7 @@
                         return;
                     }
                     var files = pickedFiles.compose;
+                    if (res.emailFailed && res.emailFailed.length) pendingEmailNotice = { messageId: res.messageId, failed: res.emailFailed, what: "Your message" };
                     var done = function (failed) {
                         pickedFiles.compose = [];
                         setFolder("sent");
@@ -2483,6 +2504,10 @@
                     "</div></div></div>";
             }
             pane.innerHTML = html;
+            if (pendingEmailNotice && Number(pendingEmailNotice.messageId) === Number(msg.MessageID)) {
+                showEmailNotice(pendingEmailNotice.failed, pendingEmailNotice.what);
+                pendingEmailNotice = null;
+            }
             pickedFiles.reply = [];
             loadThread(msg.MessageID);
             if (showSharedWith) loadSharedWith(items);
@@ -3678,8 +3703,10 @@
                 })
                 .then(function (txt) {
                     // The new reply's MessageID, for its attachments (sql/029).
-                    var rows = []; try { rows = JSON.parse(txt); if (typeof rows === "string") rows = JSON.parse(rows); } catch (e) { }   // Ok(serialized table) arrives JSON-encoded twice
-                    var newId = rows.length ? rows[0].MessageID : null;
+                    // 2026-12-09: { messageId, emailFailed } (was the reply's row, JSON-encoded twice).
+                    var res = {}; try { res = JSON.parse(txt) || {}; } catch (e) { }
+                    var newId = res.messageId || null;
+                    showEmailNotice(res.emailFailed, "Your reply");
                     var files = pickedFiles.reply || [];
                     document.getElementById("replyBody").value = "";
                     clearEmailNote("replyEmailNote");
@@ -3842,6 +3869,65 @@
                     if (stuck.length) alert(stuck.length + " of " + ids.length + " message(s) couldn't be " + (archive ? "archived" : "moved to the Inbox") + ".");
                 })
                 .catch(function (ex) { if (ex.message === "unauthorized") logout(); else updateBulkBar(); });
+        }
+
+        // 2026-12-09 (John): New message / Reply / Forward return emailFailed, the recipients whose
+        // email notice didn't go out. The message itself is in their mailbox either way; this tells
+        // the sender who won't hear about it. Shown under the open message's header until closed.
+        var EMAIL_FAIL_WHY = {
+            no_email: "no email address on file",
+            rejected: "their email address was refused",
+            mail_server: "our email server couldn't be reached"
+        };
+        var pendingEmailNotice = null;   // { messageId, failed, what } shown once that message opens
+        function showEmailNotice(failed, what) {
+            var old = document.getElementById("mbxEmailNotice");
+            if (old) old.remove();
+            if (!failed || !failed.length) return;
+            var header = document.getElementById("msgHeader");
+            if (!header) return;
+            var box = document.createElement("div");
+            box.className = "mbxEmailNotice";
+            box.id = "mbxEmailNotice";
+            box.setAttribute("role", "alert");
+            box.innerHTML = "<svg class='enIcon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'/><path d='M12 9v4'/><path d='M12 17h.01'/></svg>";
+            var body = document.createElement("div");
+            body.className = "enBody";
+            var title = document.createElement("div");
+            title.className = "enTitle";
+            title.textContent = (what || "Your message") + " was sent, but we couldn't email " +
+                (failed.length === 1 ? "this person" : "these " + failed.length + " people") + " to let them know:";
+            body.appendChild(title);
+            var ul = document.createElement("ul");
+            failed.forEach(function (f) {
+                var li = document.createElement("li");
+                var who = document.createElement("b");
+                who.textContent = (f.name || "A recipient") + (f.company ? " (" + f.company + ")" : "");
+                var why = document.createElement("span");
+                why.className = "enWhy";
+                why.textContent = " \u2013 " + (EMAIL_FAIL_WHY[f.reason] || EMAIL_FAIL_WHY.mail_server);
+                li.appendChild(who);
+                li.appendChild(why);
+                ul.appendChild(li);
+            });
+            body.appendChild(ul);
+            var foot = document.createElement("div");
+            foot.className = "enFoot";
+            foot.textContent = "It's in their Secure Mailbox and they'll see it the next time they sign in. " +
+                (failed.some(function (f) { return f.reason === "no_email" || f.reason === "rejected"; })
+                    ? "Let them know another way, and ask your administrator to fix their email address in CMS."
+                    : "Let them know another way, or try again later.");
+            body.appendChild(foot);
+            box.appendChild(body);
+            var close = document.createElement("button");
+            close.type = "button";
+            close.className = "enClose";
+            close.setAttribute("aria-label", "Close");
+            close.title = "Close";
+            close.textContent = "\u00d7";
+            close.onclick = function () { box.remove(); };
+            box.appendChild(close);
+            header.parentNode.insertBefore(box, header.nextSibling);
         }
 
         function escapeHtml(s) {

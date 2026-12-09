@@ -39,7 +39,7 @@ namespace CMSMailbox
 
         // Name and company of the user an email goes to, by UID, or by email when only that is known
         // (the IP validation email). Empty strings when not found.
-        private static (string Name, string Company) Recipient(int uid, string email = "")
+        internal static (string Name, string Company) Recipient(int uid, string email = "")
         {
             const string sql = "select top 1 u.Fname + ' ' + u.Lname as Name, c.Company " +
                 "from Users u left join Companies c on c.CID = dbo.mycid(u.UID) ";
@@ -320,6 +320,18 @@ namespace CMSMailbox
                 Recipient(toUid), NotificationDisclaimer);
 
             Send(creds, message);
+        }
+
+        // 2026-12-09 (John): why a notification email didn't go out, as a short code the page turns into
+        // plain words. "rejected": the mail server refused this address (mistyped or closed mailbox);
+        // "mail_server": the mail server couldn't be reached or refused our sign-in (every recipient fails).
+        public static string FailureReason(System.Exception ex)
+        {
+            if (ex is SmtpCommandException sc &&
+                (sc.ErrorCode == SmtpErrorCode.RecipientNotAccepted || sc.ErrorCode == SmtpErrorCode.MessageNotAccepted))
+                return "rejected";
+            if (ex is MimeKit.ParseException || ex is System.FormatException) return "rejected";
+            return "mail_server";
         }
 
         private static void Send(List<string> creds, MimeMessage message)

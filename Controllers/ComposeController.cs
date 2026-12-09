@@ -78,8 +78,8 @@ namespace CMSMailbox.Controllers
             DB.GetDB("exec MBX_AddRecipients @messageId, @recipientUIDsCSV", uid,
                 new JObject { ["messageId"] = messageId, ["recipientUIDsCSV"] = string.Join(",", wanted) }.ToString());
 
-            NotifyRecipients(uid, messageId, req.EmailNote);
-            return Ok(new { status = "ok", messageId });
+            var emailFailed = NotifyRecipients(uid, messageId, req.EmailNote);
+            return Ok(new { status = "ok", messageId, emailFailed });
         }
 
         // sql/042: a direct recipient forwards a message to colleagues in their own company. The
@@ -114,32 +114,77 @@ namespace CMSMailbox.Controllers
             if (dat.Columns.Contains("err")) return Ok(new { status = dat.Rows[0]["err"].ToString() });
             int newId = (int)decimal.Parse(dat.Rows[0]["MessageID"].ToString());
 
-            NotifyRecipients(uid, newId, req.EmailNote);
-            return Ok(new { status = "ok", messageId = newId });
+            var emailFailed = NotifyRecipients(uid, newId, req.EmailNote);
+            return Ok(new { status = "ok", messageId = newId, emailFailed });
         }
 
         // Link-only email to each recipient of a message the caller just sent (new or reply).
         // A recipient who still has to set up (never signed in, or reset by User Admin > Reset >
         // Secure Email Setup) gets the activation email instead, as with CMS's Share/Assign.
-        // Best-effort: a failed email never fails the send.
+        // A failed email never fails the send: the message is already in the recipient's mailbox.
         // emailNote (2026-12-01, John): the sender's optional message, shown in the email itself.
-        public static void NotifyRecipients(int uid, int messageId, string emailNote = "")
+        // 2026-12-09 (John): returns the recipients whose email didn't go out (no address on file, address
+        // refused, mail server down), each logged as 'NotifyEmailFailed', so the page can tell the sender.
+        public static List<EmailFailure> NotifyRecipients(int uid, int messageId, string emailNote = "")
         {
+            var failed = new List<EmailFailure>();
             SaveEmailNote(uid, messageId, emailNote);
             var dat = DB.GetDB("exec MBX_GetMessageRecipientEmails @uid, @messageId", uid,
                 new JObject { ["messageId"] = messageId }.ToString());
-            if (dat.Columns.Contains("err")) return;
+            if (dat.Columns.Contains("err")) return failed;
             foreach (DataRow r in dat.Rows)
             {
+                int toUid = Convert.ToInt32(r["UID"]);
+                string email = r["Email"]?.ToString()?.Trim();
+                string reason;
                 try
                 {
-                    string email = r["Email"]?.ToString();
-                    if (string.IsNullOrEmpty(email)) continue;
-                    if (SendActivationEmailIfNeeded(uid, Convert.ToInt32(r["UID"]), messageId, email, r["SenderName"]?.ToString(), emailNote)) continue;
-                    Mail.SendNewMessageNotification(email, Convert.ToInt32(r["UID"]), r["SenderName"]?.ToString(), r["SenderCompany"]?.ToString(), messageId, emailNote);
+                    if (string.IsNullOrEmpty(email)) reason = "no_email";
+                    else
+                    {
+                        if (SendActivationEmailIfNeeded(uid, toUid, messageId, email, r["SenderName"]?.ToString(), emailNote)) continue;
+                        Mail.SendNewMessageNotification(email, toUid, r["SenderName"]?.ToString(), r["SenderCompany"]?.ToString(), messageId, emailNote);
+                        continue;
+                    }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    reason = Mail.FailureReason(ex);
+                    LogEmailFailure(uid, messageId, toUid, ex.GetType().Name + ": " + ex.Message);
+                }
+                if (reason == "no_email") LogEmailFailure(uid, messageId, toUid, "no email address on file");
+                failed.Add(EmailFailureFor(toUid, reason));
             }
+            return failed;
+        }
+
+        public class EmailFailure
+        {
+            public string Name { get; set; }
+            public string Company { get; set; }
+            public string Reason { get; set; }   // no_email | rejected | mail_server (see Mail.FailureReason)
+        }
+
+        private static EmailFailure EmailFailureFor(int toUid, string reason)
+        {
+            var who = ("", "");
+            try { who = Mail.Recipient(toUid); } catch { }
+            return new EmailFailure { Name = who.Item1 == "" ? "A recipient" : who.Item1, Company = who.Item2, Reason = reason };
+        }
+
+        private static void LogEmailFailure(int uid, int messageId, int toUid, string detail)
+        {
+            try
+            {
+                DB.GetDB("exec insertAction @uid, @title, @sp, @params, @results", uid, new JObject
+                {
+                    ["title"] = "NotifyEmailFailed",
+                    ["sp"] = "Mail.SendNewMessageNotification",
+                    ["params"] = "xuid=" + toUid + ",messageId=" + messageId,
+                    ["results"] = detail.Length > 4000 ? detail.Substring(0, 4000) : detail
+                }.ToString());
+            }
+            catch { }
         }
 
         // sql/056 (John, 2026-12-01): keep the email's message with the message, so the mailbox

@@ -528,9 +528,10 @@ namespace CMSMailbox.Controllers
             }
             if (att.Rows.Count == 0 || att.Columns.Contains("err")) return St("error");
 
-            ComposeController.NotifyRecipients(uid, messageId);
+            var emailFailed = ComposeController.NotifyRecipients(uid, messageId);
             LogAccess(messageItemId, uid, "Served", "exam workflow pdf sent as message " + messageId);
-            return Content(new JObject { ["status"] = "ok", ["messageId"] = messageId }.ToString(), "application/json");
+            return Content(new JObject { ["status"] = "ok", ["messageId"] = messageId,
+                ["emailFailed"] = JArray.FromObject(emailFailed.Select(f => new { name = f.Name, company = f.Company, reason = f.Reason })) }.ToString(), "application/json");
         }
 
         private static bool WorkflowExamMatches(JObject jo, ExamTaskContext ctx)

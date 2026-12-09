@@ -193,10 +193,12 @@ namespace CMSMailbox.Controllers
             }
 
             // sql/029: email the reply's recipients (link only), as for a new message.
+            // 2026-12-09: with the recipients whose email didn't go out, so the page can say so.
+            var emailFailed = new System.Collections.Generic.List<ComposeController.EmailFailure>();
             if (int.TryParse(dat.Rows[0]["MessageID"]?.ToString(), out int newId))
-                ComposeController.NotifyRecipients(uid, newId, req.EmailNote);
+                emailFailed = ComposeController.NotifyRecipients(uid, newId, req.EmailNote);
 
-            return Ok(JsonConvert.SerializeObject(dat));
+            return Ok(new { messageId = newId, emailFailed });
         }
     }
 

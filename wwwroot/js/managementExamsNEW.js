@@ -4195,6 +4195,13 @@ function mgtWorkflowSend(ExamID, xCID, btn) {
             if (res.status == "ok") {
                 wfDoc.getElementById("wfSend").style.display = "none";
                 mgtWorkflowMsg("Workflow PDF sent by secure email.");
+                // 2026-12-09: who couldn't be emailed about it (droEmailFailed lives in CMS's DynamicReports.js;
+                // the mailbox's exam viewer doesn't load it, so a plain alert there).
+                if (res.emailFailed && res.emailFailed.length) {
+                    if (typeof droEmailFailed == "function") droEmailFailed(res.emailFailed, "The workflow PDF was sent", wfDoc);
+                    else alert("The workflow PDF was sent, but we couldn't email " + res.emailFailed.map(function (f) { return f.name + (f.company ? " (" + f.company + ")" : ""); }).join(", ") +
+                        " to let them know. It's in their Secure Mailbox for the next time they sign in.");
+                }
             } else {
                 mgtWorkflowError("The PDF was not sent (" + (res.status || "error") + ").");
             }
