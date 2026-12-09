@@ -19,6 +19,7 @@ Don't invent a new look. If a design needs something this guide doesn't cover, a
 | Shared CSS and helpers | same file: `droEnsureStyles()`, `droEl()`, `droBtn()`, `droIcon()`, `fdStatusPill()` |
 | Side panel that hides when narrow | same file: `fdSideNotes()` (File Notes beside the file) |
 | Report window header buttons | same file: `.drWin` rules in `droEnsureStyles()` |
+| Maintenance button (amber, icon + count) | same file: `.drMaint` in `droEnsureStyles()` + `drMaintBtn()` (Invalid Folders, Invalid City/State Name) |
 | Section tabs, resizable + remembered window | `CMS/wwwroot/js/TrackTasks.js` (Assigned Tasks) |
 | Mailbox screens, color variables, `@container` narrow layout | `CMSMailbox/wwwroot/index.html` (`--mbx-*` variables, `#messagePane`) |
 | Secure email layout | the embedded template in both apps (see memory note on the New Secure Message email layout) |
@@ -42,6 +43,13 @@ In CMS, call `droEnsureStyles()` and reuse the `dro*` / `rd*` / `fd*` classes. A
 | Primary action | `#3b6fb6` (header **Download** / **Save**) | `--mbx-accent` (steel-blue **Send**) |
 | Add / create action | teal `#17877b` (e.g. **+ Add Note**) | n/a |
 | Danger | red `#d9534f` outline, set apart by a divider | n/a |
+| Maintenance (data needs fixing) | filled amber `#ffc83d`, border `#e0a100`, navy bold text, soft amber glow | n/a |
+
+**Maintenance buttons (John, 2026-12-09):** a button that only appears because something in the data needs fixing (e.g. **Invalid Folders**, **Invalid City/State Name**) is a maintenance button, not a danger button.
+- Filled amber with a warning-triangle icon, bold navy text and the number of items to fix in parentheses: `Invalid City/State Name (3)`. Count uses `#,##0`.
+- In CMS: create it with `class=drMaint`, then call `drMaintBtn(id, label, count)` to set the label and count. Call it again when rows are fixed, and remove the button when the count reaches 0.
+- Sits in the header between the normal buttons and `Close ×`. Show it only to users who can fix the items.
+- Don't use red for these. Red stays for destructive actions.
 
 **Status pills:** rounded, colored dot plus word.
 - green **Current / Active / Approved**
