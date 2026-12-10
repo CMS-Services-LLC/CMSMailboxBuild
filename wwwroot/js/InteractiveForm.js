@@ -2324,6 +2324,16 @@ document.addEventListener("click", function (ev) {
     }
 });
 
+// code:20261210 ga_release: may this user "Save for Use and Sharing" a record of this form?
+// A Global Administrator always may (John, 2026-12-10): a team's Release box only limits other members.
+// Otherwise any of the user's rows for the form with RlsFormApplications counts (one row per team,
+// so [0] alone was an arbitrary pick).
+function iaCanReleaseForm(formID) {
+    var sec = (ME && ME.Security) || [];
+    if (sec.some(function (d) { return d.isGA == true || d.isGA == 1; })) return true;
+    return sec.some(function (d) { return d.FormID == formID && (d.RlsFormApplications == true || d.RlsFormApplications == 1); });
+}
+
 var isReleased, displayMergeFields, displayFieldIDs;
 function ViewDispGO(js, jsVals, JoinedID, JoinedTitle, jsMgtData, jsMultiAnswers, sentfunc) {
     curRecord = jsVals;
@@ -2470,7 +2480,7 @@ function ViewDispGO(js, jsVals, JoinedID, JoinedTitle, jsMgtData, jsMultiAnswers
     } else {
         if (EditOnOff && unlocked) {
             isReleased = (js.Released_Date != "") ? 1 : 0;
-            var canRelease = ME.Security.filter(d => d.FormID == currentFormID)[0].RlsFormApplications;
+            var canRelease = iaCanReleaseForm(currentFormID);
             xsection(dispButtons, [
                 //"button|class=blueButton|onclick=PrintRecord(" + js.MainID + ")|Print",
                 //"label|class=padLeft10",
